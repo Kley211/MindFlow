@@ -2,6 +2,8 @@
 
 本目录记录 MindFlow 的重要架构与技术决策。ADR 适用于会影响模块边界、运行方式、数据存储、第三方依赖或未来迁移成本的决策。
 
+当前设计正文的唯一入口是 `docs/architecture.md`、`docs/database-design.md`、`docs/rag-design.md` 和 `docs/security.md`。ADR 记录决策历史，不替代这些正文。
+
 ## 决策索引
 
 | 编号 | 决策 | 状态 |
@@ -13,7 +15,7 @@
 | [ADR-005](ADR-005-no-redis-mvp.md) | MVP 不引入 Redis | 已接受 |
 | [ADR-006](ADR-006-chroma-vector-store.md) | Chroma 向量存储 | 已接受 |
 | [ADR-007](ADR-007-custom-rag-pipeline.md) | 自定义 RAG Pipeline | 已接受 |
-| [ADR-008](ADR-008-custom-agent-future.md) | MVP 不实现 Agent，未来自行控制 Agent Loop | 已接受 |
+| [ADR-008](ADR-008-custom-agent-future.md) | V2 Agent 能力（MVP 明确不实现） | 已接受 |
 | [ADR-009](ADR-009-ocr-provider-abstraction.md) | Umi-OCR Provider 抽象 | 已接受 |
 | [ADR-010](ADR-010-docker-compose-deployment.md) | Docker Compose 部署 | 已接受 |
 

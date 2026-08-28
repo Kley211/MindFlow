@@ -1,0 +1,6 @@
+{
+  "type": "module",
+  "scripts": {"dev": "vite", "build": "tsc --noEmit && vite build", "test": "vitest run --passWithNoTests", "lint": "eslint ."},
+  "dependencies": {"react": "latest", "react-dom": "latest"},
+  "devDependencies": {"@eslint/js": "latest", "@types/react": "latest", "@types/react-dom": "latest", "@vitejs/plugin-react": "latest", "eslint": "latest", "globals": "latest", "typescript": "latest", "typescript-eslint": "latest", "vite": "latest", "vitest": "latest"}
+}

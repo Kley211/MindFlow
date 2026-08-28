@@ -1,0 +1,58 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mindflow
+      POSTGRES_PASSWORD: mindflow
+      POSTGRES_DB: mindflow
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mindflow -d mindflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  chroma:
+    image: chromadb/chroma:0.5.23
+    volumes: [chroma_data:/chroma/chroma]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8000/api/v2/heartbeat || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/docker/api.Dockerfile
+    env_file:
+      - path: ../.env.example
+      - path: ../.env
+        required: false
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      chroma: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8000/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/docker/worker.Dockerfile
+    env_file:
+      - path: ../.env.example
+      - path: ../.env
+        required: false
+    depends_on:
+      postgres: {condition: service_healthy}
+      chroma: {condition: service_healthy}
+  frontend:
+    build:
+      context: ..
+      dockerfile: deploy/docker/web.Dockerfile
+    ports: ["127.0.0.1:5173:5173"]
+    depends_on: [api]
+volumes:
+  postgres_data:
+  chroma_data:
