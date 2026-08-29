@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
     environment:
       POSTGRES_USER: mindflow
       POSTGRES_PASSWORD: mindflow
@@ -12,13 +12,36 @@ services:
       timeout: 3s
       retries: 10
   chroma:
-    image: chromadb/chroma:0.5.23
+    image: chromadb/chroma:0.5.23@sha256:18e67eecc172abbcd9413d751bde64983b3d167fe497c98f979083eb24c0c942
     volumes: [chroma_data:/chroma/chroma]
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8000/api/v2/heartbeat || exit 1"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v2/heartbeat', timeout=2)"]
       interval: 5s
       timeout: 3s
       retries: 10
+  umi-ocr:
+    image: a15355447898a/umi-ocr@sha256:7710a50e0be6cdbe496f61148da7af8961383e85136ccbeed1e356967210f630
+    environment:
+      HEADLESS: "true"
+    ports: ["127.0.0.1:1224:1224"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:1224/api/ocr/get_options"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+  migrate:
+    build:
+      context: ..
+      dockerfile: deploy/docker/api.Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    env_file:
+      - path: ../.env.example
+      - path: ../.env
+        required: false
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: "no"
   api:
     build:
       context: ..
@@ -28,11 +51,13 @@ services:
       - path: ../.env
         required: false
     ports: ["127.0.0.1:8000:8000"]
+    volumes: [file_storage:/data/files]
     depends_on:
-      postgres: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
       chroma: {condition: service_healthy}
+      umi-ocr: {condition: service_healthy}
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8000/health || exit 1"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -44,15 +69,28 @@ services:
       - path: ../.env.example
       - path: ../.env
         required: false
+    volumes: [file_storage:/data/files]
     depends_on:
-      postgres: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
       chroma: {condition: service_healthy}
+      umi-ocr: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; from pathlib import Path; raise SystemExit(0 if Path(os.environ.get('WORKER_HEALTH_FILE', '/tmp/mindflow-worker-ready')).is_file() else 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   frontend:
     build:
       context: ..
       dockerfile: deploy/docker/web.Dockerfile
     ports: ["127.0.0.1:5173:5173"]
     depends_on: [api]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:5173').then(response => { if (!response.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 volumes:
   postgres_data:
   chroma_data:
+  file_storage:

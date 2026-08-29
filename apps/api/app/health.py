@@ -12,14 +12,10 @@ class DependencyStatus:
 Checker = Callable[[], DependencyStatus]
 
 
-class DependencyCheckError(RuntimeError):
-    pass
-
-
 def check_dependency(checker: Checker) -> DependencyStatus:
     try:
         return checker()
-    except (ConnectionError, DependencyCheckError, OSError, TimeoutError):
+    except Exception:  # noqa: BLE001 - dependency adapters expose unrelated errors.
         return DependencyStatus(status="error", reason="unavailable")
 
 

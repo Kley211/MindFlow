@@ -16,3 +16,10 @@ def test_invalid_port_is_rejected():
 def test_invalid_url_is_rejected():
     with pytest.raises(ValidationError):
         Settings(chroma_url="not-a-url")
+    with pytest.raises(ValidationError):
+        Settings(embedding_base_url="postgresql://db/mindflow")
+
+
+def test_invalid_chunk_token_order_is_rejected():
+    with pytest.raises(ValidationError):
+        Settings(chunk_min_tokens=700, chunk_target_tokens=550, chunk_max_tokens=400)

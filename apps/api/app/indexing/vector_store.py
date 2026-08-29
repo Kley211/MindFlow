@@ -1,0 +1,191 @@
+from collections.abc import Sequence
+from typing import Any, Protocol
+
+import httpx
+
+from .errors import IndexingError, IndexingErrorCode
+from .models import VectorRecord
+
+
+class VectorStore(Protocol):
+    def ensure_collection(self, dimension: int) -> None: ...
+
+    def upsert(self, records: Sequence[VectorRecord]) -> None: ...
+
+    def contains(self, ids: Sequence[str]) -> bool: ...
+
+    def delete_by_ids(self, ids: Sequence[str]) -> None: ...
+
+    def delete_document_version(self, document_id: str, index_version: str) -> None: ...
+
+    def query_project(
+        self,
+        project_id: str,
+        index_version: str,
+        embedding: Sequence[float],
+        limit: int,
+    ) -> dict[str, Any]: ...
+
+
+class ChromaVectorStore:
+    def __init__(self, url: str, collection_name: str) -> None:
+        self.client = httpx.Client(
+            base_url=(
+                url.rstrip("/")
+                + "/api/v2/tenants/default_tenant/databases/default_database/"
+            ),
+            timeout=10,
+            trust_env=False,
+        )
+        self.collection_name = collection_name
+        self.collection_id: str | None = None
+
+    def ensure_collection(self, dimension: int) -> None:
+        try:
+            response = self.client.post(
+                "collections",
+                json={
+                    "name": self.collection_name,
+                    "metadata": {"embedding_dimension": dimension},
+                    "get_or_create": True,
+                },
+            )
+            response.raise_for_status()
+            collection = response.json()
+            stored_dimension = (collection.get("metadata") or {}).get(
+                "embedding_dimension"
+            )
+            if stored_dimension != dimension:
+                raise IndexingError(
+                    IndexingErrorCode.EMBEDDING_DIMENSION_MISMATCH,
+                    "The vector collection uses a different embedding dimension.",
+                )
+            collection_id = collection.get("id")
+            if not isinstance(collection_id, str) or not collection_id:
+                raise ValueError("collection response is missing its id")
+            self.collection_id = collection_id
+        except IndexingError:
+            raise
+        except (httpx.HTTPError, TypeError, ValueError) as exc:
+            raise IndexingError(
+                IndexingErrorCode.VECTOR_STORE_UNAVAILABLE,
+                "The vector store is temporarily unavailable.",
+                retryable=True,
+            ) from exc
+
+    def upsert(self, records: Sequence[VectorRecord]) -> None:
+        if not records:
+            return
+        try:
+            response = self.client.post(
+                f"collections/{self._collection_id()}/upsert",
+                json={
+                    "ids": [record.id for record in records],
+                    "embeddings": [list(record.embedding) for record in records],
+                    "documents": [record.document for record in records],
+                    "metadatas": [record.metadata for record in records],
+                },
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise IndexingError(
+                IndexingErrorCode.VECTOR_WRITE_FAILED,
+                "The document vectors could not be stored.",
+                retryable=True,
+            ) from exc
+
+    def contains(self, ids: Sequence[str]) -> bool:
+        if not ids:
+            return True
+        try:
+            response = self.client.post(
+                f"collections/{self._collection_id()}/get",
+                json={"ids": list(ids), "include": []},
+            )
+            response.raise_for_status()
+            result = response.json()
+            return set(result.get("ids", [])) == set(ids)
+        except (httpx.HTTPError, TypeError, ValueError) as exc:
+            raise IndexingError(
+                IndexingErrorCode.VECTOR_STORE_UNAVAILABLE,
+                "The vector store could not verify the indexed document.",
+                retryable=True,
+            ) from exc
+
+    def delete_by_ids(self, ids: Sequence[str]) -> None:
+        if not ids:
+            return
+        try:
+            response = self.client.post(
+                f"collections/{self._collection_id()}/delete",
+                json={"ids": list(ids)},
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise IndexingError(
+                IndexingErrorCode.INDEX_CLEANUP_FAILED,
+                "Partial document vectors could not be cleaned up.",
+                retryable=True,
+            ) from exc
+
+    def delete_document_version(self, document_id: str, index_version: str) -> None:
+        try:
+            response = self.client.post(
+                f"collections/{self._collection_id()}/delete",
+                json={
+                    "where": {
+                        "$and": [
+                            {"document_id": document_id},
+                            {"index_version": index_version},
+                        ]
+                    }
+                },
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise IndexingError(
+                IndexingErrorCode.INDEX_CLEANUP_FAILED,
+                "The previous document index could not be cleaned up.",
+                retryable=True,
+            ) from exc
+
+    def query_project(
+        self,
+        project_id: str,
+        index_version: str,
+        embedding: Sequence[float],
+        limit: int,
+    ) -> dict[str, Any]:
+        try:
+            response = self.client.post(
+                f"collections/{self._collection_id()}/query",
+                json={
+                    "query_embeddings": [list(embedding)],
+                    "n_results": limit,
+                    "where": {
+                        "$and": [
+                            {"project_id": project_id},
+                            {"index_version": index_version},
+                        ]
+                    },
+                },
+            )
+            response.raise_for_status()
+            result = response.json()
+            if not isinstance(result, dict):
+                raise TypeError("query response must be an object")
+            return result
+        except (httpx.HTTPError, TypeError, ValueError) as exc:
+            raise IndexingError(
+                IndexingErrorCode.VECTOR_STORE_UNAVAILABLE,
+                "The project vectors could not be queried.",
+                retryable=True,
+            ) from exc
+
+    def _collection_id(self) -> str:
+        if self.collection_id is None:
+            raise RuntimeError("vector collection has not been initialized")
+        return self.collection_id
+
+    def close(self) -> None:
+        self.client.close()

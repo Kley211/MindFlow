@@ -45,6 +45,23 @@ def test_ready_returns_503_when_dependency_is_unavailable():
 
 
 def test_ready_returns_503_when_check_is_not_implemented():
-    response = TestClient(create_app(Settings())).get("/ready")
+    response = TestClient(create_app(Settings(), {})).get("/ready")
     assert response.status_code == 503
     assert response.json()["status"] == "not_ready"
+
+
+def test_unhandled_error_uses_stable_error_contract():
+    app = create_app(Settings(), {})
+
+    @app.get("/failure")
+    def failure():
+        raise RuntimeError("sensitive details")
+
+    response = TestClient(app, raise_server_exceptions=False).get("/failure")
+    assert response.status_code == 500
+    assert response.json()["error"] == {
+        "code": "INTERNAL_ERROR",
+        "message": "An unexpected error occurred.",
+        "details": {},
+    }
+    assert response.json()["request_id"] == response.headers["X-Request-ID"]
