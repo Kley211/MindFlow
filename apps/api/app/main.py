@@ -172,7 +172,14 @@ def create_app(
     async def auth_error(request: Request, error: AuthError):
         request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
         return JSONResponse(
-            {"error": {"code": error.code, "message": error.safe_message, "details": {}}, "request_id": request_id},
+            {
+                "error": {
+                    "code": error.code,
+                    "message": error.safe_message,
+                    "details": {},
+                },
+                "request_id": request_id,
+            },
             status_code=error.status_code,
             headers={"X-Request-ID": request_id},
         )

@@ -26,8 +26,16 @@ def client(database_url: str, tmp_path) -> Iterator[TestClient]:
     command.upgrade(config, "head")
     engine = create_engine(database_url)
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE security_events, auth_sessions, invitations, projects, users CASCADE"))
-        connection.execute(text("INSERT INTO users (id, email, password_hash, is_admin) VALUES ('00000000-0000-0000-0000-000000000001', 'admin@example.com', '!bootstrap-required', true)"))
+        connection.execute(
+            text(
+                "TRUNCATE security_events, auth_sessions, invitations, projects, users CASCADE"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO users (id, email, password_hash, is_admin) VALUES ('00000000-0000-0000-0000-000000000001', 'admin@example.com', '!bootstrap-required', true)"
+            )
+        )
     engine.dispose()
     settings = Settings(
         database_url=database_url,
@@ -37,7 +45,9 @@ def client(database_url: str, tmp_path) -> Iterator[TestClient]:
         initial_admin_password="AdminPassword123",
         cookie_secure=True,
     )
-    with TestClient(create_app(settings, {}), base_url="https://mindflow.test") as test_client:
+    with TestClient(
+        create_app(settings, {}), base_url="https://mindflow.test"
+    ) as test_client:
         yield test_client
 
 

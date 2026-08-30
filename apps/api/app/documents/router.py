@@ -19,7 +19,10 @@ from .schemas import (
 )
 from .service import UploadDisposition, parse_range_header
 
-router = APIRouter(prefix="/api/v1/projects/{project_id}/documents", dependencies=[Depends(get_current_user)])
+router = APIRouter(
+    prefix="/api/v1/projects/{project_id}/documents",
+    dependencies=[Depends(get_current_user)],
+)
 DocumentServicesDependency = Annotated[DocumentServices, Depends(get_document_services)]
 
 

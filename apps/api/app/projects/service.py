@@ -47,7 +47,11 @@ class ProjectService:
             if owner_id is None:
                 raise ProjectError(401, "AUTH_REQUIRED", "Please sign in to continue.")
             if uow.projects.count_for_owner(owner_id) >= self.max_projects_per_user:
-                raise ProjectError(409, "USER_PROJECT_LIMIT_EXCEEDED", "The user project limit has been reached.")
+                raise ProjectError(
+                    409,
+                    "USER_PROJECT_LIMIT_EXCEEDED",
+                    "The user project limit has been reached.",
+                )
             project = uow.projects.add(
                 Project(
                     owner_id=owner_id,

@@ -9,7 +9,9 @@ from .dependencies import RagServices, get_rag_services
 from .models import QueryRequest
 from .schemas import QueryRequestSchema, QueryResponse
 
-router = APIRouter(prefix="/api/v1/projects/{project_id}", dependencies=[Depends(get_current_user)])
+router = APIRouter(
+    prefix="/api/v1/projects/{project_id}", dependencies=[Depends(get_current_user)]
+)
 RagServicesDependency = Annotated[RagServices, Depends(get_rag_services)]
 
 

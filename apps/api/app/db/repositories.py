@@ -64,7 +64,9 @@ class UserRepository(Repository[User]):
         )
 
     def list_recent(self) -> Sequence[User]:
-        return self.session.scalars(select(User).order_by(User.created_at.desc(), User.id)).all()
+        return self.session.scalars(
+            select(User).order_by(User.created_at.desc(), User.id)
+        ).all()
 
 
 class InvitationRepository(Repository[Invitation]):
@@ -126,9 +128,7 @@ class ProjectRepository(Repository[Project]):
         statement = select(Project).where(Project.id == project_id)
         if owner_id is not None:
             statement = statement.where(Project.owner_id == owner_id)
-        return self.session.scalar(
-            statement.with_for_update()
-        )
+        return self.session.scalar(statement.with_for_update())
 
     def delete(self, project: Project) -> None:
         self.session.delete(project)

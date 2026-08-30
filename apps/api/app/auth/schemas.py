@@ -31,7 +31,12 @@ class UserResponse(BaseModel):
 
     @classmethod
     def from_entity(cls, user) -> "UserResponse":
-        return cls(id=user.id, email=user.email, is_admin=user.is_admin, is_active=user.is_active)
+        return cls(
+            id=user.id,
+            email=user.email,
+            is_admin=user.is_admin,
+            is_active=user.is_active,
+        )
 
 
 class SessionResponse(BaseModel):

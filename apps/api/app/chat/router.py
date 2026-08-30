@@ -23,7 +23,10 @@ from .schemas import (
 )
 from .service import ChatService
 
-router = APIRouter(prefix="/api/v1/projects/{project_id}/chat", dependencies=[Depends(get_current_user)])
+router = APIRouter(
+    prefix="/api/v1/projects/{project_id}/chat",
+    dependencies=[Depends(get_current_user)],
+)
 
 
 def get_chat_service(request: Request) -> ChatService:

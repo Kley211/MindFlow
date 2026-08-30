@@ -35,7 +35,9 @@ async def create_project(
 
 
 @router.get("", response_model=ProjectListResponse)
-async def list_projects(service: ProjectDependency, _user: CurrentUser) -> ProjectListResponse:
+async def list_projects(
+    service: ProjectDependency, _user: CurrentUser
+) -> ProjectListResponse:
     items = await run_in_threadpool(service.list)
     return ProjectListResponse(
         items=[ProjectResponse.from_entity(item) for item in items], total=len(items)
@@ -63,6 +65,8 @@ async def update_project(
 
 
 @router.delete("/{project_id}", status_code=204)
-async def delete_project(project_id: uuid.UUID, service: ProjectDependency, _user: CurrentUser) -> Response:
+async def delete_project(
+    project_id: uuid.UUID, service: ProjectDependency, _user: CurrentUser
+) -> Response:
     await run_in_threadpool(service.delete, project_id)
     return Response(status_code=204)
