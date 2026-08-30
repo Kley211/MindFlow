@@ -1,6 +1,29 @@
 {
   "type": "module",
-  "scripts": {"dev": "vite", "build": "tsc --noEmit && vite build", "test": "vitest run --passWithNoTests", "lint": "eslint ."},
-  "dependencies": {"react": "latest", "react-dom": "latest"},
-  "devDependencies": {"@eslint/js": "latest", "@types/react": "latest", "@types/react-dom": "latest", "@vitejs/plugin-react": "latest", "eslint": "latest", "globals": "latest", "typescript": "latest", "typescript-eslint": "latest", "vite": "latest", "vitest": "latest"}
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run --passWithNoTests",
+    "lint": "eslint .",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.102.8",
+    "lucide-react": "^1.37.0",
+    "react": "latest",
+    "react-dom": "latest"
+  },
+  "devDependencies": {
+    "@eslint/js": "latest",
+    "@playwright/test": "^1.62.1",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "@vitejs/plugin-react": "latest",
+    "eslint": "latest",
+    "globals": "latest",
+    "typescript": "latest",
+    "typescript-eslint": "latest",
+    "vite": "latest",
+    "vitest": "latest"
+  }
 }
