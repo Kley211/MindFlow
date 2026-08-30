@@ -1,0 +1,28 @@
+# V2 Phase 7 Private Beta and Release Record
+
+## Status
+
+Not started. No friends were invited and no `v2.0.0` tag was created.
+
+## Automated Baseline
+
+- Basic API tests: 10 passed.
+- V2 authentication/isolation tests: 4 passed.
+- Phase1-2 regression: 83 passed.
+- Phase1-4 Worker/Chroma regression: 121 passed.
+- Phase5-7 unit tests: 15 passed.
+- Backend Ruff and compile checks: passed.
+- Frontend lint and production build: passed.
+- Frontend desktop/tablet/mobile Playwright workflows: 3 passed.
+- Private Compose configuration validation: passed with a test domain.
+
+## Remaining Release Gates
+
+- Close every V1.1 external release gate.
+- Rebuild historical vectors with V2 `user_id` metadata.
+- Complete real HTTPS multi-device and external exposure verification.
+- Implement and test remaining endpoint rate limits and model-call quotas.
+- Complete isolated two-user joint restore and failure drills.
+- Run a 5-20 person invitation beta and review metrics.
+
+Release decision: **blocked**.

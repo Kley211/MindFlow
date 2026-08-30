@@ -18,6 +18,20 @@
 | [ADR-008](ADR-008-custom-agent-future.md) | V2 Agent 能力（MVP 明确不实现） | 已接受 |
 | [ADR-009](ADR-009-ocr-provider-abstraction.md) | Umi-OCR Provider 抽象 | 已接受 |
 | [ADR-010](ADR-010-docker-compose-deployment.md) | Docker Compose 部署 | 已接受 |
+| [ADR-011](ADR-011-server-side-project-entity.md) | 服务端 Project 实体与旧数据迁移 | 已接受 |
+| [ADR-012](ADR-012-tanstack-query-server-state.md) | TanStack Query 管理前端服务端状态 | 已接受 |
+| [ADR-013](ADR-013-idempotent-project-deletion.md) | 同步幂等 Project 删除编排 | 已接受 |
+| [ADR-014](ADR-014-postgresql-basic-note-search.md) | PostgreSQL Note 基础搜索 | 已接受 |
+| [ADR-015](ADR-015-versioned-rag-evaluation-set.md) | 版本化本地 RAG 评测集 | 已接受 |
+| [ADR-016](ADR-016-separated-test-runners.md) | 分离测试 Runner 与发布门禁 | 已接受 |
+| [ADR-017](ADR-017-invitation-authentication.md) | 邀请制账号认证 | 已接受 |
+| [ADR-018](ADR-018-server-side-session-cookie.md) | PostgreSQL 会话与 HttpOnly Cookie | 已接受 |
+| [ADR-019](ADR-019-user-scope-enforcement.md) | 全链路用户/项目归属隔离 | 已接受 |
+| [ADR-020](ADR-020-private-reverse-proxy-tls.md) | 私有反向代理 HTTPS 入口 | 已接受 |
+| [ADR-021](ADR-021-postgresql-quota-rate-limit.md) | PostgreSQL 配额与应用层限流 | 已接受 |
+| [ADR-022](ADR-022-persistent-volume-storage.md) | 持久化卷与 Storage Port | 已接受 |
+| [ADR-023](ADR-023-minimal-admin-boundary.md) | 最小管理员能力 | 已接受 |
+| [ADR-024](ADR-024-private-deployment-backup.md) | 联合备份与隔离恢复 | 已接受 |
 
 ## 约束优先级
 

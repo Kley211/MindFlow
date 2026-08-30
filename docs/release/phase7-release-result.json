@@ -1,0 +1,14 @@
+{
+  "release": {
+    "status": "blocked",
+    "checked_at": "2026-08-30T00:00:00Z",
+    "reason": "Real-corpus RAG evaluation, provider fault drills, isolated backup/restore, and long-term dogfooding are not complete."
+  },
+  "automated_regression": {
+    "status": "passed",
+    "docker_tests": 133,
+    "playwright_viewports": 3,
+    "migration_cycle": "passed"
+  },
+  "tag_created": false
+}
