@@ -1,0 +1,30 @@
+services:
+  api:
+    ports: !override []
+    environment:
+      AUTH_ENABLED: "true"
+      COOKIE_SECURE: "true"
+  frontend:
+    ports: !override []
+  umi-ocr:
+    ports: !override []
+  caddy:
+    image: caddy:2.10-alpine
+    environment:
+      MINDFLOW_DOMAIN: ${MINDFLOW_DOMAIN:?set MINDFLOW_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api: {condition: service_healthy}
+      frontend: {condition: service_healthy}
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -34,6 +34,18 @@ services:
     depends_on:
       postgres-test: {condition: service_healthy}
     command: ["python", "-m", "pytest", "-q", "tests/phase1", "tests/phase2"]
+  v2-test:
+    build:
+      context: ..
+      dockerfile: deploy/docker/test.Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://mindflow:mindflow@postgres-test:5432/mindflow_test
+      PYTHONPATH: /app
+      STORAGE_ROOT: /tmp/mindflow-v2-storage
+    volumes: [phase1_file_storage:/tmp/mindflow-v2-storage]
+    depends_on:
+      postgres-test: {condition: service_healthy}
+    command: ["python", "-m", "pytest", "-q", "tests/v2"]
   umi-ocr-test:
     image: a15355447898a/umi-ocr@sha256:7710a50e0be6cdbe496f61148da7af8961383e85136ccbeed1e356967210f630
     environment:

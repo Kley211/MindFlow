@@ -51,7 +51,7 @@ services:
       - path: ../.env
         required: false
     ports: ["127.0.0.1:8000:8000"]
-    volumes: [file_storage:/data/files]
+    volumes: [file_storage:/data/files, model_cache:/root/.cache/huggingface]
     depends_on:
       migrate: {condition: service_completed_successfully}
       chroma: {condition: service_healthy}
@@ -69,7 +69,7 @@ services:
       - path: ../.env.example
       - path: ../.env
         required: false
-    volumes: [file_storage:/data/files]
+    volumes: [file_storage:/data/files, model_cache:/root/.cache/huggingface]
     depends_on:
       migrate: {condition: service_completed_successfully}
       chroma: {condition: service_healthy}
@@ -94,3 +94,4 @@ volumes:
   postgres_data:
   chroma_data:
   file_storage:
+  model_cache:
