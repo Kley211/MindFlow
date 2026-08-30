@@ -8,4 +8,6 @@ __pycache__/
 *.py[cod]
 node_modules/
 dist/
-
+apps/web/test-results/
+apps/web/artifacts/
+apps/web/playwright-report/
