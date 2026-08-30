@@ -1,4 +1,5 @@
 import os
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.app.config import Settings
+from apps.api.app.db.models import Project
 from apps.api.app.db.uow import SqlAlchemyUnitOfWork
 from apps.api.app.main import create_app
 
@@ -34,10 +36,7 @@ def migrated_engine(database_url: str) -> Iterator[Engine]:
 
 @pytest.fixture
 def clean_database(migrated_engine: Engine) -> Iterator[None]:
-    statement = text(
-        "TRUNCATE notes, chat_messages, chat_sessions, document_jobs, chunks, "
-        "documents CASCADE"
-    )
+    statement = text("TRUNCATE projects CASCADE")
     with migrated_engine.begin() as connection:
         connection.execute(statement)
     yield
@@ -55,6 +54,17 @@ def session_factory(
 @pytest.fixture
 def uow_factory(session_factory: sessionmaker[Session]):
     return lambda: SqlAlchemyUnitOfWork(session_factory)
+
+
+@pytest.fixture
+def project_factory(uow_factory):
+    def create() -> uuid.UUID:
+        with uow_factory() as uow:
+            project = uow.projects.add(Project(name="Test project"))
+            uow.commit()
+            return project.id
+
+    return create
 
 
 @pytest.fixture

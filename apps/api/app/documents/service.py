@@ -1,14 +1,21 @@
 import os
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import Enum
 from typing import BinaryIO
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from ..db.enums import DocumentProcessingStatus
+from ..auth.context import current_user_id
+from ..db.enums import (
+    DocumentJobStage,
+    DocumentJobStatus,
+    DocumentProcessingStatus,
+)
 from ..db.models import Document, DocumentJob
 from ..db.uow import SqlAlchemyUnitOfWork
+from ..projects.service import require_project
 from ..services import UnitOfWorkFactory
 from ..storage import SecureFileStorage, StorageError
 from .errors import DocumentApiError
@@ -28,6 +35,9 @@ class ProjectLimits:
     max_files: int
     max_bytes: int
     max_pages: int
+    user_max_files: int = 200
+    user_max_bytes: int = 10 * 1024 * 1024 * 1024
+    user_max_pages: int = 20000
 
 
 @dataclass(frozen=True)
@@ -92,6 +102,7 @@ class DocumentUploadService:
             )
             try:
                 with self.uow_factory() as uow:
+                    require_project(uow, project_id)
                     uow.documents.lock_project(project_id)
                     existing = uow.documents.find_active_by_checksum(
                         project_id, staged.checksum
@@ -106,6 +117,16 @@ class DocumentUploadService:
                         staged.size_bytes,
                         inspected.page_count or 0,
                     )
+                    owner_id = current_user_id.get()
+                    if owner_id is not None:
+                        user_usage = uow.documents.user_usage(owner_id)
+                        self._validate_user_quota(
+                            user_usage.file_count,
+                            user_usage.total_bytes,
+                            user_usage.total_pages,
+                            staged.size_bytes,
+                            inspected.page_count or 0,
+                        )
                     published = staged.publish(self.storage.generate_file_key())
                     published_key = published.file_key
                     document = uow.documents.add(
@@ -223,6 +244,35 @@ class DocumentUploadService:
             except StorageError:
                 pass
 
+    def _validate_user_quota(
+        self,
+        file_count: int,
+        total_bytes: int,
+        total_pages: int,
+        incoming_bytes: int,
+        incoming_pages: int,
+    ) -> None:
+        checks = (
+            (
+                file_count + 1 > self.limits.user_max_files,
+                "USER_FILE_LIMIT_EXCEEDED",
+                "The user file limit would be exceeded.",
+            ),
+            (
+                total_bytes + incoming_bytes > self.limits.user_max_bytes,
+                "USER_BYTE_LIMIT_EXCEEDED",
+                "The user storage limit would be exceeded.",
+            ),
+            (
+                total_pages + incoming_pages > self.limits.user_max_pages,
+                "USER_PAGE_LIMIT_EXCEEDED",
+                "The user page limit would be exceeded.",
+            ),
+        )
+        for exceeded, code, message in checks:
+            if exceeded:
+                raise DocumentApiError(409, code, message)
+
 
 class DocumentQueryService:
     def __init__(self, uow_factory: UnitOfWorkFactory) -> None:
@@ -230,6 +280,7 @@ class DocumentQueryService:
 
     def list(self, project_id: uuid.UUID) -> list[DocumentListEntry]:
         with self.uow_factory() as uow:
+            require_project(uow, project_id)
             documents = list(uow.documents.list_visible_for_project(project_id))
             active_jobs = uow.document_jobs.find_active_for_documents(
                 [document.id for document in documents]
@@ -241,6 +292,7 @@ class DocumentQueryService:
 
     def get(self, project_id: uuid.UUID, document_id: uuid.UUID) -> DocumentDetail:
         with self.uow_factory() as uow:
+            require_project(uow, project_id)
             document = uow.documents.get_visible_for_project(project_id, document_id)
             if document is None:
                 raise DocumentApiError(
@@ -249,6 +301,46 @@ class DocumentQueryService:
             active_job = uow.document_jobs.find_active(document.id)
             latest_job = uow.document_jobs.find_latest(document.id)
             return DocumentDetail(document, active_job, latest_job)
+
+
+class DocumentDeleteService:
+    def __init__(
+        self, storage: SecureFileStorage, uow_factory: UnitOfWorkFactory
+    ) -> None:
+        self.storage = storage
+        self.uow_factory = uow_factory
+
+    def delete(self, project_id: uuid.UUID, document_id: uuid.UUID) -> None:
+        file_keys: list[str] = []
+        with self.uow_factory() as uow:
+            require_project(uow, project_id)
+            document = uow.documents.lock_visible_for_project(project_id, document_id)
+            if document is None:
+                raise DocumentApiError(
+                    404, "DOCUMENT_NOT_FOUND", "The document was not found."
+                )
+            active_job = uow.document_jobs.find_active(document.id)
+            if active_job is not None:
+                active_job.status = DocumentJobStatus.FAILED
+                active_job.current_stage = DocumentJobStage.FAILED
+                active_job.finished_at = datetime.now(UTC)
+                active_job.error_code = "DOCUMENT_DELETED"
+                active_job.error_message = "The document was deleted."
+                active_job.error_retryable = False
+            file_keys = [
+                key
+                for key in (document.file_key, document.extraction_file_key)
+                if key is not None
+            ]
+            document.processing_status = DocumentProcessingStatus.DELETED
+            uow.commit()
+
+        for file_key in file_keys:
+            try:
+                self.storage.delete(file_key)
+            except StorageError:
+                # Database visibility is authoritative; orphan cleanup can retry later.
+                pass
 
 
 class DocumentContentService:
@@ -260,6 +352,7 @@ class DocumentContentService:
 
     def open(self, project_id: uuid.UUID, document_id: uuid.UUID) -> DocumentContent:
         with self.uow_factory() as uow:
+            require_project(uow, project_id)
             document = uow.documents.get_visible_for_project(project_id, document_id)
             if document is None:
                 raise DocumentApiError(

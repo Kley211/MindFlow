@@ -14,6 +14,7 @@ from apps.api.app.documents.job_service import DocumentJobService
 from apps.api.app.documents.pdf_extraction import PdfExtractor
 from apps.api.app.indexing.chunking import ChunkingConfig, RecursivePageChunker
 from apps.api.app.indexing.embedding import OpenAICompatibleEmbeddingProvider
+from apps.api.app.indexing.local_embedding import LocalBGEEmbeddingProvider
 from apps.api.app.indexing.service import DocumentIndexingService, IndexingConfig
 from apps.api.app.indexing.tokenization import TiktokenTokenCounter
 from apps.api.app.indexing.vector_store import ChromaVectorStore
@@ -27,7 +28,7 @@ class WorkerRuntime:
     engine: Engine
     jobs: DocumentJobService
     cleanup: OrphanCleanupService
-    embedding_provider: OpenAICompatibleEmbeddingProvider
+    embedding_provider: OpenAICompatibleEmbeddingProvider | LocalBGEEmbeddingProvider
     vector_store: ChromaVectorStore
 
     def close(self) -> None:
@@ -53,13 +54,23 @@ def build_worker_runtime(settings: Settings) -> WorkerRuntime:
         ),
         build_ocr(settings),
     )
-    embedding_provider = OpenAICompatibleEmbeddingProvider(
-        settings.embedding_base_url,
-        settings.embedding_model,
-        settings.embedding_timeout_seconds,
-        settings.embedding_api_key,
-        settings.embedding_dimension,
-    )
+    embedding_provider: OpenAICompatibleEmbeddingProvider | LocalBGEEmbeddingProvider
+    if settings.embedding_provider == "local_bge":
+        embedding_provider = LocalBGEEmbeddingProvider(
+            settings.local_embed_model_name,
+            settings.local_embed_model_path,
+            settings.local_embed_device,
+            settings.local_embed_normalize,
+            settings.embedding_dimension,
+        )
+    else:
+        embedding_provider = OpenAICompatibleEmbeddingProvider(
+            settings.embedding_base_url,
+            settings.embedding_model,
+            settings.embedding_timeout_seconds,
+            settings.embedding_api_key,
+            settings.embedding_dimension,
+        )
     chunker = RecursivePageChunker(
         TiktokenTokenCounter(settings.token_encoding),
         ChunkingConfig(

@@ -12,20 +12,37 @@ class Settings(BaseSettings):
     )
 
     app_env: str = "development"
-    app_version: str = "0.1.0"
+    app_version: str = "1.1.0-dev"
     log_level: str = "INFO"
     api_host: str = "0.0.0.0"
     api_port: int = Field(default=8000, ge=1, le=65535)
-    cors_origins: str = "http://localhost:5173"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     database_url: str = "postgresql+psycopg://mindflow:mindflow@postgres:5432/mindflow"
     chroma_url: str = "http://chroma:8000"
     chroma_collection: str = "mindflow_chunks"
     embedding_base_url: str = "http://host.docker.internal:11434/v1"
+    embedding_provider: Literal["openai_compatible", "local_bge"] = "openai_compatible"
     embedding_api_key: str | None = None
     embedding_model: str = "nomic-embed-text"
+    local_embed_model_name: str = "BAAI/bge-small-zh-v1.5"
+    local_embed_model_path: str | None = None
+    local_embed_device: str | None = None
+    local_embed_normalize: bool = True
     embedding_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     embedding_batch_size: int = Field(default=32, ge=1, le=2048)
     embedding_dimension: int | None = Field(default=None, ge=1)
+    llm_base_url: str = "http://host.docker.internal:11434/v1"
+    llm_api_key: str | None = None
+    llm_model: str = "llama3.2"
+    llm_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+    llm_prompt_version: str = "phase5-prompt-v1"
+    llm_prompt_price_per_1k: float = Field(default=0.0, ge=0.0)
+    llm_completion_price_per_1k: float = Field(default=0.0, ge=0.0)
+    rag_top_k: int = Field(default=8, ge=1, le=100)
+    rag_context_token_budget: int = Field(default=3000, ge=128, le=32000)
+    rag_min_evidence_chunks: int = Field(default=1, ge=1, le=20)
+    rag_min_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    rag_max_chunks_per_page: int = Field(default=3, ge=1, le=20)
     token_encoding: str = "cl100k_base"
     chunk_min_tokens: int = Field(default=400, ge=1)
     chunk_target_tokens: int = Field(default=550, ge=1)
@@ -54,6 +71,19 @@ class Settings(BaseSettings):
     project_max_files: int = Field(default=20, ge=1, le=10000)
     project_max_bytes: int = Field(default=1024 * 1024 * 1024, ge=1)
     project_max_pages: int = Field(default=2000, ge=1)
+    user_max_projects: int = Field(default=20, ge=1, le=10000)
+    user_max_files: int = Field(default=200, ge=1, le=100000)
+    user_max_bytes: int = Field(default=10 * 1024 * 1024 * 1024, ge=1)
+    user_max_pages: int = Field(default=20000, ge=1)
+    auth_enabled: bool = False
+    session_cookie_name: str = "mindflow_session"
+    csrf_cookie_name: str = "mindflow_csrf"
+    session_ttl_hours: int = Field(default=168, ge=1, le=24 * 365)
+    cookie_secure: bool = False
+    cookie_samesite: Literal["lax", "strict"] = "lax"
+    initial_admin_email: str = "admin@example.com"
+    initial_admin_password: str = "mindflow-local-2026"
+    invitation_ttl_hours: int = Field(default=72, ge=1, le=24 * 30)
 
     @field_validator("database_url")
     @classmethod
@@ -66,7 +96,7 @@ class Settings(BaseSettings):
             raise ValueError("must be an absolute URL")
         return value
 
-    @field_validator("chroma_url", "umi_ocr_url", "embedding_base_url")
+    @field_validator("chroma_url", "umi_ocr_url", "embedding_base_url", "llm_base_url")
     @classmethod
     def validate_http_url(cls, value: str) -> str:
         parsed = urlparse(value)
@@ -80,6 +110,8 @@ class Settings(BaseSettings):
         "token_encoding",
         "chunking_version",
         "index_version",
+        "llm_model",
+        "llm_prompt_version",
     )
     @classmethod
     def validate_nonempty(cls, value: str) -> str:

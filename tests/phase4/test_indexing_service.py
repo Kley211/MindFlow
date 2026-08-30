@@ -12,7 +12,7 @@ from apps.api.app.db.enums import (
     DocumentType,
     EmbeddingStatus,
 )
-from apps.api.app.db.models import Document, DocumentJob
+from apps.api.app.db.models import Document, DocumentJob, Project
 from apps.api.app.documents.extraction_artifacts import write_artifact
 from apps.api.app.documents.extraction_models import (
     ExtractionArtifact,
@@ -86,9 +86,10 @@ def seed_document(
     )
     stored = write_artifact(storage, artifact)
     with session_factory.begin() as session:
+        project = Project(name="Indexing project")
         document = Document(
             id=document_id,
-            project_id=uuid.uuid4(),
+            project=project,
             original_filename="source.pdf",
             mime_type="application/pdf",
             document_type=DocumentType.PDF,
@@ -192,8 +193,9 @@ def test_document_job_is_completed_only_after_indexing(
     session_factory: sessionmaker[Session], uow_factory, storage_root
 ) -> None:
     with session_factory.begin() as session:
+        project = Project(name="Worker project")
         document = Document(
-            project_id=uuid.uuid4(),
+            project=project,
             original_filename="source.txt",
             mime_type="text/plain",
             document_type=DocumentType.TEXT,

@@ -44,6 +44,10 @@ def test_chroma_upsert_project_filter_and_delete(chroma_url: str) -> None:
     assert store.contains(["vector-a", "vector-b"])
     result = store.query_project("project-a", "v1", (1.0, 0.0, 0.0), 10)
     assert result["ids"] == [["vector-a"]]
+    selected = store.query_project(
+        "project-a", "v1", (1.0, 0.0, 0.0), 10, ["document-a"]
+    )
+    assert selected["ids"] == [["vector-a"]]
     store.delete_document_version("document-a", "v1")
     assert not store.contains(["vector-a"])
     assert store.contains(["vector-b"])

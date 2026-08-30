@@ -49,6 +49,15 @@ class DocumentJobService:
             document = uow.documents.lock(job.document_id)
             if document is None:
                 return None
+            if document.owner_id != job.owner_id:
+                job.status = DocumentJobStatus.FAILED
+                job.current_stage = DocumentJobStage.FAILED
+                job.finished_at = datetime.now(UTC)
+                job.error_code = ProcessingErrorCode.WORKER_INTERRUPTED.value
+                job.error_message = "The job ownership metadata is inconsistent."
+                job.error_retryable = False
+                uow.commit()
+                return None
             had_index = document.index_version is not None
             if not had_index:
                 document.processing_status = DocumentProcessingStatus.PROCESSING

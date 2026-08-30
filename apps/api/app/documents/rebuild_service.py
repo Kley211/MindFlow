@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..db.enums import DocumentProcessingStatus
 from ..db.models import Document, DocumentJob
+from ..projects.service import require_project
 from ..services import UnitOfWorkFactory
 from .errors import DocumentApiError
 
@@ -30,6 +31,7 @@ class DocumentRebuildService:
     def rebuild(self, project_id: uuid.UUID, document_id: uuid.UUID) -> RebuildResult:
         try:
             with self.uow_factory() as uow:
+                require_project(uow, project_id)
                 document = uow.documents.lock_visible_for_project(
                     project_id, document_id
                 )

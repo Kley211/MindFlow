@@ -29,9 +29,9 @@ def registration(service: DocumentRegistrationService, project_id: uuid.UUID, ke
     )
 
 
-def test_registration_is_idempotent_per_project(uow_factory) -> None:
+def test_registration_is_idempotent_per_project(uow_factory, project_factory) -> None:
     service = DocumentRegistrationService(uow_factory)
-    project_id = uuid.uuid4()
+    project_id = project_factory()
     first = registration(service, project_id, "1" * 32)
     second = registration(service, project_id, "2" * 32)
     assert first.created is True
@@ -39,8 +39,10 @@ def test_registration_is_idempotent_per_project(uow_factory) -> None:
     assert second.document.id == first.document.id
 
 
-def test_concurrent_registration_returns_one_document(uow_factory) -> None:
-    project_id = uuid.uuid4()
+def test_concurrent_registration_returns_one_document(
+    uow_factory, project_factory
+) -> None:
+    project_id = project_factory()
     barrier = threading.Barrier(2)
     results = []
 
@@ -61,8 +63,8 @@ def test_concurrent_registration_returns_one_document(uow_factory) -> None:
     assert sum(result.created for result in results) == 1
 
 
-def test_uow_rolls_back_uncommitted_data(uow_factory) -> None:
-    project_id = uuid.uuid4()
+def test_uow_rolls_back_uncommitted_data(uow_factory, project_factory) -> None:
+    project_id = project_factory()
     with uow_factory() as uow:
         uow.session.execute(
             text(
@@ -81,9 +83,9 @@ def test_uow_rolls_back_uncommitted_data(uow_factory) -> None:
         assert uow.documents.list_for_project(project_id) == []
 
 
-def test_job_expected_state_transition(uow_factory) -> None:
+def test_job_expected_state_transition(uow_factory, project_factory) -> None:
     document = registration(
-        DocumentRegistrationService(uow_factory), uuid.uuid4(), "3" * 32
+        DocumentRegistrationService(uow_factory), project_factory(), "3" * 32
     ).document
     with uow_factory() as uow:
         job = uow.document_jobs.add(DocumentJob(document_id=document.id))
@@ -101,7 +103,8 @@ def test_job_expected_state_transition(uow_factory) -> None:
         uow.commit()
 
 
-def test_database_constraints_reject_bad_checksum(uow_factory) -> None:
+def test_database_constraints_reject_bad_checksum(uow_factory, project_factory) -> None:
+    project_id = project_factory()
     with pytest.raises(IntegrityError), uow_factory() as uow:
         uow.session.execute(
             text(
@@ -109,17 +112,19 @@ def test_database_constraints_reject_bad_checksum(uow_factory) -> None:
                 "file_size_bytes, checksum, file_key) VALUES (:id, :project, 'x', 'text/plain', "
                 "'text', 1, 'bad', :file_key)"
             ),
-            {"id": uuid.uuid4(), "project": uuid.uuid4(), "file_key": "4" * 32},
+            {"id": uuid.uuid4(), "project": project_id, "file_key": "4" * 32},
         )
         uow.commit()
 
 
-def test_stored_registration_compensates_duplicate(tmp_path, uow_factory) -> None:
+def test_stored_registration_compensates_duplicate(
+    tmp_path, uow_factory, project_factory
+) -> None:
     storage = SecureFileStorage(tmp_path)
     service = StoredDocumentRegistrationService(
         storage, DocumentRegistrationService(uow_factory)
     )
-    project_id = uuid.uuid4()
+    project_id = project_factory()
     first = service.register(
         io.BytesIO(b"same"),
         project_id=project_id,
@@ -138,12 +143,14 @@ def test_stored_registration_compensates_duplicate(tmp_path, uow_factory) -> Non
     assert list(storage.list_file_keys()) == [first.document.file_key]
 
 
-def test_cross_project_file_access_is_denied(tmp_path, uow_factory) -> None:
+def test_cross_project_file_access_is_denied(
+    tmp_path, uow_factory, project_factory
+) -> None:
     storage = SecureFileStorage(tmp_path)
     service = StoredDocumentRegistrationService(
         storage, DocumentRegistrationService(uow_factory)
     )
-    owner = uuid.uuid4()
+    owner = project_factory()
     document = service.register(
         io.BytesIO(b"private"),
         project_id=owner,

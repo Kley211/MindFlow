@@ -10,7 +10,7 @@ from apps.api.app.db.enums import (
     DocumentProcessingStatus,
     DocumentType,
 )
-from apps.api.app.db.models import Document, DocumentJob
+from apps.api.app.db.models import Document, DocumentJob, Project
 from apps.api.app.db.uow import SqlAlchemyUnitOfWork
 from apps.api.app.documents.extraction_models import ExtractionResult, ExtractionUnit
 from apps.api.app.documents.job_service import DocumentJobService
@@ -25,8 +25,9 @@ def add_document_and_job(
     session_factory: sessionmaker[Session], index: int
 ) -> uuid.UUID:
     with session_factory.begin() as session:
+        project = Project(name=f"Project {index}")
         document = Document(
-            project_id=uuid.uuid4(),
+            project=project,
             original_filename=f"source-{index}.txt",
             mime_type="text/plain",
             document_type=DocumentType.TEXT,

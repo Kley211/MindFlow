@@ -3,6 +3,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from ..auth.context import current_user_id
 from .errors import IndexingError, IndexingErrorCode
 from .models import VectorRecord
 
@@ -18,12 +19,15 @@ class VectorStore(Protocol):
 
     def delete_document_version(self, document_id: str, index_version: str) -> None: ...
 
+    def delete_project(self, project_id: str) -> None: ...
+
     def query_project(
         self,
         project_id: str,
         index_version: str,
         embedding: Sequence[float],
         limit: int,
+        document_ids: Sequence[str] | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -121,7 +125,7 @@ class ChromaVectorStore:
                 json={"ids": list(ids)},
             )
             response.raise_for_status()
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, TypeError, ValueError) as exc:
             raise IndexingError(
                 IndexingErrorCode.INDEX_CLEANUP_FAILED,
                 "Partial document vectors could not be cleaned up.",
@@ -149,25 +153,61 @@ class ChromaVectorStore:
                 retryable=True,
             ) from exc
 
+    def delete_project(self, project_id: str) -> None:
+        try:
+            collection_id = self._resolve_collection_id()
+            if collection_id is None:
+                return
+            response = self.client.post(
+                f"collections/{collection_id}/delete",
+                json={"where": {"project_id": project_id}},
+            )
+            response.raise_for_status()
+        except (httpx.HTTPError, TypeError, ValueError) as exc:
+            raise IndexingError(
+                IndexingErrorCode.INDEX_CLEANUP_FAILED,
+                "The project vectors could not be cleaned up.",
+                retryable=True,
+            ) from exc
+
+    def _resolve_collection_id(self) -> str | None:
+        if self.collection_id is not None:
+            return self.collection_id
+        response = self.client.get(f"collections/{self.collection_name}")
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        payload = response.json()
+        collection_id = payload.get("id") if isinstance(payload, dict) else None
+        if not isinstance(collection_id, str) or not collection_id:
+            raise ValueError("collection response is missing its id")
+        self.collection_id = collection_id
+        return collection_id
+
     def query_project(
         self,
         project_id: str,
         index_version: str,
         embedding: Sequence[float],
         limit: int,
+        document_ids: Sequence[str] | None = None,
     ) -> dict[str, Any]:
         try:
+            filters: list[dict[str, object]] = [
+                {"project_id": project_id},
+                {"index_version": index_version},
+            ]
+            owner_id = current_user_id.get()
+            if owner_id is not None:
+                filters.append({"user_id": str(owner_id)})
+            if document_ids:
+                filters.append({"document_id": {"$in": list(document_ids)}})
             response = self.client.post(
                 f"collections/{self._collection_id()}/query",
                 json={
                     "query_embeddings": [list(embedding)],
                     "n_results": limit,
-                    "where": {
-                        "$and": [
-                            {"project_id": project_id},
-                            {"index_version": index_version},
-                        ]
-                    },
+                    "where": {"$and": filters},
                 },
             )
             response.raise_for_status()

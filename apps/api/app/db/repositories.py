@@ -8,13 +8,26 @@ from sqlalchemy import Select, delete, func, select, text, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
+from ..auth.context import current_user_id
 from .enums import (
     DocumentJobStage,
     DocumentJobStatus,
     DocumentProcessingStatus,
     EmbeddingStatus,
 )
-from .models import ChatMessage, ChatSession, Chunk, Document, DocumentJob, Note
+from .models import (
+    AuthSession,
+    ChatMessage,
+    ChatSession,
+    Chunk,
+    Document,
+    DocumentJob,
+    Invitation,
+    Note,
+    Project,
+    SecurityEvent,
+    User,
+)
 
 
 @dataclass(frozen=True)
@@ -40,6 +53,93 @@ class Repository[T]:
     def list(self, statement: Select[tuple[T]] | None = None) -> Sequence[T]:
         query = select(self.model) if statement is None else statement
         return self.session.scalars(query).all()
+
+
+class UserRepository(Repository[User]):
+    model = User
+
+    def find_by_email(self, email: str) -> User | None:
+        return self.session.scalar(
+            select(User).where(func.lower(User.email) == email.strip().lower())
+        )
+
+    def list_recent(self) -> Sequence[User]:
+        return self.session.scalars(select(User).order_by(User.created_at.desc(), User.id)).all()
+
+
+class InvitationRepository(Repository[Invitation]):
+    model = Invitation
+
+    def find_by_token_hash(
+        self, token_hash: str, *, lock: bool = False
+    ) -> Invitation | None:
+        statement = select(Invitation).where(Invitation.token_hash == token_hash)
+        if lock:
+            statement = statement.with_for_update()
+        return self.session.scalar(statement)
+
+
+class AuthSessionRepository(Repository[AuthSession]):
+    model = AuthSession
+
+    def find_by_token_hash(self, token_hash: str) -> AuthSession | None:
+        return self.session.scalar(
+            select(AuthSession).where(AuthSession.token_hash == token_hash)
+        )
+
+    def revoke_for_user(self, user_id: uuid.UUID, now: datetime) -> None:
+        self.session.execute(
+            update(AuthSession)
+            .where(
+                AuthSession.user_id == user_id,
+                AuthSession.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+        )
+
+
+class SecurityEventRepository(Repository[SecurityEvent]):
+    model = SecurityEvent
+
+
+class ProjectRepository(Repository[Project]):
+    model = Project
+
+    def list_recent(self) -> Sequence[Project]:
+        owner_id = current_user_id.get()
+        statement = select(Project)
+        if owner_id is not None:
+            statement = statement.where(Project.owner_id == owner_id)
+        return self.session.scalars(
+            statement.order_by(Project.updated_at.desc(), Project.id.desc())
+        ).all()
+
+    def get(self, entity_id: uuid.UUID) -> Project | None:
+        owner_id = current_user_id.get()
+        statement = select(Project).where(Project.id == entity_id)
+        if owner_id is not None:
+            statement = statement.where(Project.owner_id == owner_id)
+        return self.session.scalar(statement)
+
+    def lock(self, project_id: uuid.UUID) -> Project | None:
+        owner_id = current_user_id.get()
+        statement = select(Project).where(Project.id == project_id)
+        if owner_id is not None:
+            statement = statement.where(Project.owner_id == owner_id)
+        return self.session.scalar(
+            statement.with_for_update()
+        )
+
+    def delete(self, project: Project) -> None:
+        self.session.delete(project)
+
+    def count_for_owner(self, owner_id: uuid.UUID) -> int:
+        return int(
+            self.session.scalar(
+                select(func.count(Project.id)).where(Project.owner_id == owner_id)
+            )
+            or 0
+        )
 
 
 class DocumentRepository(Repository[Document]):
@@ -157,6 +257,19 @@ class DocumentRepository(Repository[Document]):
                 func.coalesce(func.sum(Document.page_count), 0),
             ).where(
                 Document.project_id == project_id,
+                Document.processing_status != DocumentProcessingStatus.DELETED,
+            )
+        ).one()
+        return ProjectUsage(int(row[0]), int(row[1]), int(row[2]))
+
+    def user_usage(self, owner_id: uuid.UUID) -> ProjectUsage:
+        row = self.session.execute(
+            select(
+                func.count(Document.id),
+                func.coalesce(func.sum(Document.file_size_bytes), 0),
+                func.coalesce(func.sum(Document.page_count), 0),
+            ).where(
+                Document.owner_id == owner_id,
                 Document.processing_status != DocumentProcessingStatus.DELETED,
             )
         ).one()
@@ -340,6 +453,13 @@ class ChatSessionRepository(Repository[ChatSession]):
             )
         )
 
+    def list_for_project(self, project_id: uuid.UUID) -> Sequence[ChatSession]:
+        return self.session.scalars(
+            select(ChatSession)
+            .where(ChatSession.project_id == project_id)
+            .order_by(ChatSession.updated_at.desc(), ChatSession.id.desc())
+        ).all()
+
 
 class ChatMessageRepository(Repository[ChatMessage]):
     model = ChatMessage
@@ -351,6 +471,15 @@ class ChatMessageRepository(Repository[ChatMessage]):
             .order_by(ChatMessage.created_at)
         ).all()
 
+    def get_for_project(
+        self, project_id: uuid.UUID, message_id: uuid.UUID
+    ) -> ChatMessage | None:
+        return self.session.scalar(
+            select(ChatMessage)
+            .join(ChatSession, ChatSession.id == ChatMessage.session_id)
+            .where(ChatMessage.id == message_id, ChatSession.project_id == project_id)
+        )
+
 
 class NoteRepository(Repository[Note]):
     model = Note
@@ -360,7 +489,29 @@ class NoteRepository(Repository[Note]):
             select(Note).where(Note.id == note_id, Note.project_id == project_id)
         )
 
-    def list_for_project(self, project_id: uuid.UUID) -> Sequence[Note]:
+    def list_for_project(
+        self, project_id: uuid.UUID, search: str = "", limit: int = 100
+    ) -> Sequence[Note]:
+        statement = select(Note).where(Note.project_id == project_id)
+        if search:
+            pattern = f"%{search}%"
+            statement = statement.where(
+                Note.question.ilike(pattern)
+                | Note.answer.ilike(pattern)
+                | Note.addition.ilike(pattern)
+            )
         return self.session.scalars(
-            select(Note).where(Note.project_id == project_id).order_by(Note.created_at)
+            statement.order_by(Note.updated_at.desc(), Note.id.desc()).limit(limit)
         ).all()
+
+    def delete(self, note: Note) -> None:
+        self.session.delete(note)
+
+    def find_by_source_message(
+        self, project_id: uuid.UUID, message_id: uuid.UUID
+    ) -> Note | None:
+        return self.session.scalar(
+            select(Note).where(
+                Note.project_id == project_id, Note.source_message_id == message_id
+            )
+        )

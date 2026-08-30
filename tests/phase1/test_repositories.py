@@ -28,9 +28,11 @@ def create_document(uow_factory, project_id: uuid.UUID, key: str):
     )
 
 
-def test_document_and_chunk_repositories_are_scoped(uow_factory) -> None:
-    first_project = uuid.uuid4()
-    second_project = uuid.uuid4()
+def test_document_and_chunk_repositories_are_scoped(
+    uow_factory, project_factory
+) -> None:
+    first_project = project_factory()
+    second_project = project_factory()
     document = create_document(uow_factory, first_project, "a" * 32)
     create_document(uow_factory, second_project, "b" * 32)
     with uow_factory() as uow:
@@ -59,8 +61,8 @@ def test_document_and_chunk_repositories_are_scoped(uow_factory) -> None:
         assert chunks[0].text == "content"
 
 
-def test_chat_message_and_note_repositories(uow_factory) -> None:
-    project_id = uuid.uuid4()
+def test_chat_message_and_note_repositories(uow_factory, project_factory) -> None:
+    project_id = project_factory()
     with uow_factory() as uow:
         session = uow.chat_sessions.add(
             ChatSession(project_id=project_id, title="Question")
@@ -108,9 +110,9 @@ def test_chat_message_and_note_repositories(uow_factory) -> None:
         assert saved_note.source_message_id is None
 
 
-def test_session_and_note_project_scope(uow_factory) -> None:
-    owner = uuid.uuid4()
-    stranger = uuid.uuid4()
+def test_session_and_note_project_scope(uow_factory, project_factory) -> None:
+    owner = project_factory()
+    stranger = project_factory()
     with uow_factory() as uow:
         session = uow.chat_sessions.add(ChatSession(project_id=owner, title="Owned"))
         note = uow.notes.add(

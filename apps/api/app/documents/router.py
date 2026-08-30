@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
+from ..auth.dependencies import get_current_user
 from .dependencies import DocumentServices, get_document_services
 from .schemas import (
     DocumentDetailResponse,
@@ -18,7 +19,7 @@ from .schemas import (
 )
 from .service import UploadDisposition, parse_range_header
 
-router = APIRouter(prefix="/api/v1/projects/{project_id}/documents")
+router = APIRouter(prefix="/api/v1/projects/{project_id}/documents", dependencies=[Depends(get_current_user)])
 DocumentServicesDependency = Annotated[DocumentServices, Depends(get_document_services)]
 
 
@@ -70,6 +71,16 @@ async def get_document(
     return DocumentDetailResponse.from_entities(
         detail.document, detail.active_job, detail.latest_job
     )
+
+
+@router.delete("/{document_id}", status_code=204)
+async def delete_document(
+    project_id: uuid.UUID,
+    document_id: uuid.UUID,
+    services: DocumentServicesDependency,
+) -> Response:
+    await run_in_threadpool(services.delete.delete, project_id, document_id)
+    return Response(status_code=204)
 
 
 @router.post("/{document_id}/rebuild", response_model=RebuildResponse, status_code=202)

@@ -56,3 +56,8 @@ class RetrievalStatus(str, Enum):
     SUFFICIENT = "sufficient"
     INSUFFICIENT = "insufficient"
     FAILED = "failed"
+
+
+class ProjectStatus(str, Enum):
+    ACTIVE = "active"
+    DELETING = "deleting"

@@ -1,5 +1,4 @@
 import io
-import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -51,10 +50,10 @@ def pdf_bytes(pages: int) -> bytes:
 
 
 def test_exact_byte_and_page_limits_are_accepted_and_overage_is_rejected(
-    tmp_path: Path, uow_factory
+    tmp_path: Path, uow_factory, project_factory
 ) -> None:
     storage = SecureFileStorage(tmp_path)
-    project_id = uuid.uuid4()
+    project_id = project_factory()
     service = make_service(storage, uow_factory, ProjectLimits(10, 8, 10))
     result = service.upload(project_id, make_upload(storage, b"12345678"))
     assert result.disposition == UploadDisposition.CREATED
@@ -62,7 +61,7 @@ def test_exact_byte_and_page_limits_are_accepted_and_overage_is_rejected(
         service.upload(project_id, make_upload(storage, b"x", "other.txt"))
     assert byte_error.value.code == "PROJECT_BYTE_LIMIT_EXCEEDED"
 
-    pdf_project = uuid.uuid4()
+    pdf_project = project_factory()
     page_service = make_service(storage, uow_factory, ProjectLimits(10, 1024 * 1024, 2))
     page_service.upload(
         pdf_project,
@@ -119,11 +118,11 @@ def test_default_project_quota_exact_boundaries_are_allowed(
 
 
 def test_project_advisory_lock_serializes_concurrent_quota_checks(
-    tmp_path: Path, uow_factory
+    tmp_path: Path, uow_factory, project_factory
 ) -> None:
     storage = SecureFileStorage(tmp_path)
     service = make_service(storage, uow_factory, ProjectLimits(1, 1024, 10))
-    project_id = uuid.uuid4()
+    project_id = project_factory()
     uploads = [
         make_upload(storage, b"first", "first.txt"),
         make_upload(storage, b"second", "second.txt"),
@@ -144,7 +143,7 @@ def test_project_advisory_lock_serializes_concurrent_quota_checks(
 
 
 def test_document_and_job_failure_rolls_back_and_removes_published_file(
-    tmp_path: Path, uow_factory, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, uow_factory, project_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     storage = SecureFileStorage(tmp_path)
     service = make_service(storage, uow_factory, ProjectLimits(10, 1024, 10))
@@ -154,7 +153,7 @@ def test_document_and_job_failure_rolls_back_and_removes_published_file(
 
     monkeypatch.setattr(DocumentJobRepository, "add", fail_add)
     with pytest.raises(RuntimeError, match="job insert failed"):
-        service.upload(uuid.uuid4(), make_upload(storage, b"content"))
+        service.upload(project_factory(), make_upload(storage, b"content"))
     assert list(storage.list_file_keys()) == []
     with uow_factory() as uow:
         assert uow.session.scalar(select(func.count(Document.id))) == 0
@@ -162,7 +161,7 @@ def test_document_and_job_failure_rolls_back_and_removes_published_file(
 
 
 def test_unknown_commit_outcome_preserves_published_file(
-    tmp_path: Path, uow_factory, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, uow_factory, project_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     storage = SecureFileStorage(tmp_path)
     calls = 0
@@ -181,5 +180,5 @@ def test_unknown_commit_outcome_preserves_published_file(
 
     monkeypatch.setattr(DocumentJobRepository, "add", fail_add)
     with pytest.raises(RuntimeError, match="connection lost"):
-        service.upload(uuid.uuid4(), make_upload(storage, b"content"))
+        service.upload(project_factory(), make_upload(storage, b"content"))
     assert len(list(storage.list_file_keys())) == 1

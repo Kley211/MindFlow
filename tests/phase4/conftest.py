@@ -39,9 +39,7 @@ def migrated_engine(database_url: str) -> Iterator[Engine]:
 
 @pytest.fixture
 def clean_database(migrated_engine: Engine) -> Iterator[None]:
-    statement = text(
-        "TRUNCATE notes, chat_messages, chat_sessions, document_jobs, chunks, documents CASCADE"
-    )
+    statement = text("TRUNCATE projects CASCADE")
     with migrated_engine.begin() as connection:
         connection.execute(statement)
     yield

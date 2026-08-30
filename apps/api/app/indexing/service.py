@@ -228,6 +228,7 @@ class DocumentIndexingService:
         records: list[VectorRecord] = []
         for draft, vector in zip(drafts, vectors, strict=True):
             metadata: dict[str, str | int | float | bool] = {
+                "user_id": str(document.owner_id),
                 "project_id": str(document.project_id),
                 "document_id": str(document.id),
                 "chunk_id": str(draft.id),

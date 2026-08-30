@@ -33,8 +33,76 @@ from .enums import (
     DocumentProcessingStatus,
     DocumentType,
     EmbeddingStatus,
+    ProjectStatus,
     RetrievalStatus,
 )
+
+
+def owner_default() -> uuid.UUID:
+    from ..auth.context import current_user_id
+
+    return current_user_id.get() or uuid.UUID("00000000-0000-0000-0000-000000000001")
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("length(btrim(email)) > 0", name="email_nonempty"),
+        Index("uq_users_email_lower", sql_text("lower(email)"), unique=True),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(Text, nullable=False)
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=sql_text("false"))
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=sql_text("true"))
+    failed_login_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    password_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=sql_text("now()"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=sql_text("now()"), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=sql_text("now()"), nullable=False)
+
+
+class Invitation(Base):
+    __tablename__ = "invitations"
+    __table_args__ = (Index("uq_invitations_token_hash", "token_hash", unique=True),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(Text, nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    redeemed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=sql_text("now()"), nullable=False)
+
+
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+    __table_args__ = (Index("uq_auth_sessions_token_hash", "token_hash", unique=True), Index("ix_auth_sessions_user_expires", "user_id", "expires_at"))
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    csrf_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=sql_text("now()"), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=sql_text("now()"), nullable=False)
+
+
+class SecurityEvent(Base):
+    __tablename__ = "security_events"
+    __table_args__ = (Index("ix_security_events_created", "created_at"), Index("ix_security_events_actor_created", "actor_user_id", "created_at"))
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    target_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    request_id: Mapped[str | None] = mapped_column(String(64))
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict, server_default=sql_text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=sql_text("now()"), nullable=False)
 
 
 def enum_type(enum_class: type, name: str) -> SAEnum:
@@ -43,6 +111,50 @@ def enum_type(enum_class: type, name: str) -> SAEnum:
         name=name,
         values_callable=lambda members: [member.value for member in members],
         validate_strings=True,
+    )
+
+
+class Project(Base):
+    __tablename__ = "projects"
+    __table_args__ = (
+        CheckConstraint("length(btrim(name)) > 0", name="name_nonempty"),
+        CheckConstraint("status IN ('active', 'deleting')", name="status_supported"),
+        Index("ix_projects_updated", "updated_at"),
+        Index("ix_projects_owner_updated", "owner_id", "updated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        server_default=sql_text("'00000000-0000-0000-0000-000000000001'::uuid"),
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[ProjectStatus] = mapped_column(
+        String(16),
+        nullable=False,
+        default=ProjectStatus.ACTIVE,
+        server_default=ProjectStatus.ACTIVE.value,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_text("now()"), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_text("now()"), nullable=False
+    )
+
+    documents: Mapped[list["Document"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    chat_sessions: Mapped[list["ChatSession"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    notes: Mapped[list["Note"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
     )
 
 
@@ -79,6 +191,7 @@ class Document(Base):
             name="index_fields_complete",
         ),
         Index("ix_documents_project_created", "project_id", "created_at"),
+        Index("ix_documents_owner_id", "owner_id"),
         Index("ix_documents_project_checksum", "project_id", "checksum"),
         Index(
             "uq_documents_active_project_checksum",
@@ -92,7 +205,12 @@ class Document(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    owner_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, default=owner_default, server_default=sql_text("'00000000-0000-0000-0000-000000000001'::uuid"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
     original_filename: Mapped[str] = mapped_column(Text, nullable=False)
     mime_type: Mapped[str] = mapped_column(Text, nullable=False)
     document_type: Mapped[DocumentType] = mapped_column(
@@ -129,6 +247,7 @@ class Document(Base):
     jobs: Mapped[list["DocumentJob"]] = relationship(
         back_populates="document", cascade="all, delete-orphan"
     )
+    project: Mapped[Project] = relationship(back_populates="documents")
 
 
 class Chunk(Base):
@@ -243,6 +362,7 @@ class DocumentJob(Base):
             name="failed_fields",
         ),
         Index("ix_document_jobs_status_created", "status", "created_at"),
+        Index("ix_document_jobs_owner_id", "owner_id"),
         Index("ix_document_jobs_document_created", "document_id", "created_at"),
         Index(
             "uq_document_jobs_active_document",
@@ -255,6 +375,7 @@ class DocumentJob(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
+    owner_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, default=owner_default, server_default=sql_text("'00000000-0000-0000-0000-000000000001'::uuid"))
     document_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("documents.id", ondelete="CASCADE"),
@@ -326,12 +447,18 @@ class ChatSession(Base):
     __table_args__ = (
         CheckConstraint("length(btrim(title)) > 0", name="title_nonempty"),
         Index("ix_chat_sessions_project_updated", "project_id", "updated_at"),
+        Index("ix_chat_sessions_owner_id", "owner_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    owner_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, default=owner_default, server_default=sql_text("'00000000-0000-0000-0000-000000000001'::uuid"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
     title: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=sql_text("now()"), nullable=False
@@ -343,6 +470,7 @@ class ChatSession(Base):
     messages: Mapped[list["ChatMessage"]] = relationship(
         back_populates="session", cascade="all, delete-orphan"
     )
+    project: Mapped[Project] = relationship(back_populates="chat_sessions")
 
 
 class ChatMessage(Base):
@@ -370,11 +498,13 @@ class ChatMessage(Base):
             name="role_answer_fields",
         ),
         Index("ix_chat_messages_session_created", "session_id", "created_at"),
+        Index("ix_chat_messages_owner_id", "owner_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
+    owner_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, default=owner_default, server_default=sql_text("'00000000-0000-0000-0000-000000000001'::uuid"))
     session_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("chat_sessions.id", ondelete="CASCADE"),
@@ -416,17 +546,37 @@ class Note(Base):
             "jsonb_typeof(citations_json) = 'array'", name="citations_array"
         ),
         Index("ix_notes_project_created", "project_id", "created_at"),
+        Index("ix_notes_owner_id", "owner_id"),
+        Index(
+            "uq_notes_project_source_message",
+            "project_id",
+            "source_message_id",
+            unique=True,
+            postgresql_where=sql_text("source_message_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    owner_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, default=owner_default, server_default=sql_text("'00000000-0000-0000-0000-000000000001'::uuid"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
     source_message_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("chat_messages.id", ondelete="SET NULL")
     )
     question: Mapped[str] = mapped_column(Text, nullable=False)
     answer: Mapped[str] = mapped_column(Text, nullable=False)
+    addition: Mapped[str | None] = mapped_column(Text)
+    answer_mode: Mapped[AnswerMode] = mapped_column(
+        enum_type(AnswerMode, "answer_mode"),
+        nullable=False,
+        default=AnswerMode.KNOWLEDGE_BASE,
+        server_default=AnswerMode.KNOWLEDGE_BASE.value,
+    )
     citations_json: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, nullable=False, default=list, server_default=sql_text("'[]'::jsonb")
     )
@@ -438,3 +588,4 @@ class Note(Base):
     )
 
     source_message: Mapped[ChatMessage | None] = relationship(back_populates="notes")
+    project: Mapped[Project] = relationship(back_populates="notes")

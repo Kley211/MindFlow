@@ -4,12 +4,17 @@ from typing import Self
 from sqlalchemy.orm import Session, sessionmaker
 
 from .repositories import (
+    AuthSessionRepository,
     ChatMessageRepository,
     ChatSessionRepository,
     ChunkRepository,
     DocumentJobRepository,
     DocumentRepository,
+    InvitationRepository,
     NoteRepository,
+    ProjectRepository,
+    SecurityEventRepository,
+    UserRepository,
 )
 
 
@@ -19,6 +24,11 @@ class SqlAlchemyUnitOfWork:
 
     def __enter__(self) -> Self:
         self.session = self.session_factory()
+        self.projects = ProjectRepository(self.session)
+        self.users = UserRepository(self.session)
+        self.invitations = InvitationRepository(self.session)
+        self.auth_sessions = AuthSessionRepository(self.session)
+        self.security_events = SecurityEventRepository(self.session)
         self.documents = DocumentRepository(self.session)
         self.chunks = ChunkRepository(self.session)
         self.document_jobs = DocumentJobRepository(self.session)

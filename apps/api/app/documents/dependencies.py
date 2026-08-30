@@ -12,6 +12,7 @@ from .multipart import MultipartUploadReader
 from .rebuild_service import DocumentRebuildService
 from .service import (
     DocumentContentService,
+    DocumentDeleteService,
     DocumentQueryService,
     DocumentUploadService,
     ProjectLimits,
@@ -25,6 +26,7 @@ class DocumentServices:
     upload: DocumentUploadService
     query: DocumentQueryService
     content: DocumentContentService
+    delete: DocumentDeleteService
     rebuild: DocumentRebuildService
     chunk_bytes: int
 
@@ -53,11 +55,15 @@ def build_document_services(settings: Settings) -> DocumentServices:
                 settings.project_max_files,
                 settings.project_max_bytes,
                 settings.project_max_pages,
+                settings.user_max_files,
+                settings.user_max_bytes,
+                settings.user_max_pages,
             ),
             settings.worker_max_attempts,
         ),
         query=DocumentQueryService(uow_factory),
         content=DocumentContentService(storage, uow_factory),
+        delete=DocumentDeleteService(storage, uow_factory),
         rebuild=DocumentRebuildService(uow_factory, settings.worker_max_attempts),
         chunk_bytes=settings.upload_chunk_bytes,
     )
