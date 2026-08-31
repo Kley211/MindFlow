@@ -3,6 +3,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
+from ..chat.errors import ChatError
 from ..rag.errors import RagError
 from ..rag.models import QueryRequest, QueryResult, RetrievedChunk
 from ..rag.retriever import Retriever
@@ -252,6 +253,46 @@ class GroundingCheckTool:
         }
 
 
+class SaveNoteTool:
+    """Persist a verified answer only after explicit user confirmation."""
+
+    name = "save_note"
+
+    def __init__(self, chat_service: Any) -> None:
+        self.chat_service = chat_service
+
+    def __call__(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("confirm") is not True:
+            raise AgentToolError("save_note requires explicit confirmation")
+        candidate = payload.get("answer") or payload.get("draft")
+        if not isinstance(candidate, dict):
+            raise AgentToolError("save_note requires answer output")
+        if candidate.get("retrieval_status") != "sufficient":
+            raise AgentToolError("save_note requires sufficient evidence")
+        message_id = _as_uuid(candidate.get("message_id"), "message_id")
+        project_id = _as_uuid(payload.get("project_id"), "project_id")
+        try:
+            result = self.chat_service.save_note(project_id, message_id)
+        except ChatError as error:
+            raise AgentToolError(
+                f"chat {error.code.value}: {error.safe_message}"
+            ) from error
+        except Exception as error:
+            raise AgentToolError("note could not be saved") from error
+        note = result.note
+        return {
+            "note_id": str(note.id),
+            "project_id": str(note.project_id),
+            "source_message_id": str(note.source_message_id)
+            if note.source_message_id
+            else None,
+            "created": result.created,
+            "question": note.question,
+            "answer": note.answer,
+            "citations": list(note.citations_json),
+        }
+
+
 def _document_ids(payload: Mapping[str, Any]) -> tuple[uuid.UUID, ...]:
     raw_ids = payload.get("document_ids", ())
     if raw_ids is None:
@@ -276,3 +317,11 @@ def build_rag_tools(retriever: Retriever, rag_service: Any) -> dict[str, Any]:
         DraftPracticeTool.name: DraftPracticeTool(rag_service),
         GroundingCheckTool.name: GroundingCheckTool(),
     }
+
+
+def build_agent_tools(
+    retriever: Retriever, rag_service: Any, chat_service: Any
+) -> dict[str, Any]:
+    tools = build_rag_tools(retriever, rag_service)
+    tools[SaveNoteTool.name] = SaveNoteTool(chat_service)
+    return tools

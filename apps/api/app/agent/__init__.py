@@ -8,7 +8,9 @@ from .tools import (
     DraftPracticeTool,
     GroundingCheckTool,
     KnowledgeRetrievalTool,
+    SaveNoteTool,
     SummarizeKnowledgeTool,
+    build_agent_tools,
     build_rag_tools,
     build_read_only_tools,
 )
@@ -25,7 +27,9 @@ __all__ = [
     "DraftPracticeTool",
     "GroundingCheckTool",
     "KnowledgeRetrievalTool",
+    "SaveNoteTool",
     "SummarizeKnowledgeTool",
+    "build_agent_tools",
     "build_rag_tools",
     "build_read_only_tools",
 ]

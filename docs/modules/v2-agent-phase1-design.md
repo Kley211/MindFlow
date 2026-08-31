@@ -49,6 +49,11 @@ ranges against the preceding retrieval snapshot. It returns an explicit
 `grounded` boolean and issue list; an empty or mismatched Citation set is never
 reported as grounded.
 
+`save_note` is the sixth tool and the first write-capable tool. It requires
+`confirm=true`, a sufficient answer result, and a valid persisted message ID;
+otherwise it fails before opening the ChatService write path. Duplicate saves
+remain idempotent through the existing source-message uniqueness rule.
+
 ## Verification
 
 The unit suite covers normalization, intent selection, bounded plans,
