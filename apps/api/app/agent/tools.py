@@ -2,7 +2,8 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from ..rag.models import RetrievedChunk
+from ..rag.errors import RagError
+from ..rag.models import QueryRequest, QueryResult, RetrievedChunk
 from ..rag.retriever import Retriever
 from .executor import AgentToolError
 
@@ -26,6 +27,45 @@ def _serialize_chunk(chunk: RetrievedChunk) -> dict[str, Any]:
         "source_checksum": chunk.source_checksum,
         "index_version": chunk.index_version,
         "score": chunk.score,
+    }
+
+
+def _serialize_query(result: QueryResult) -> dict[str, Any]:
+    telemetry = result.telemetry
+    return {
+        "content": result.content,
+        "answer_mode": result.answer_mode,
+        "retrieval_status": result.retrieval_status,
+        "refusal_reason": result.refusal_reason,
+        "session_id": str(result.session_id) if result.session_id else None,
+        "message_id": str(result.message_id) if result.message_id else None,
+        "citations": [
+            {
+                "source_token": citation.source_token,
+                "document_id": str(citation.document_id),
+                "chunk_id": str(citation.chunk_id),
+                "document_filename": citation.document_filename,
+                "page_number": citation.page_number,
+                "char_start": citation.char_start,
+                "char_end": citation.char_end,
+            }
+            for citation in result.citations
+        ],
+        "telemetry": {
+            "retrieval_count": telemetry.retrieval_count,
+            "valid_evidence_count": telemetry.valid_evidence_count,
+            "retrieved_documents": list(telemetry.retrieved_documents),
+            "refusal_reason": telemetry.refusal_reason,
+            "embedding_model": telemetry.embedding_model,
+            "llm_model": telemetry.llm_model,
+            "prompt_version": telemetry.prompt_version,
+            "prompt_tokens": telemetry.prompt_tokens,
+            "completion_tokens": telemetry.completion_tokens,
+            "estimated_cost": str(telemetry.estimated_cost)
+            if telemetry.estimated_cost is not None
+            else None,
+            "stage_latency_ms": telemetry.stage_latency_ms,
+        },
     }
 
 
@@ -61,6 +101,52 @@ class KnowledgeRetrievalTool:
         }
 
 
+class AnswerQuestionTool:
+    """Delegate grounded answer generation to the existing RAG service."""
+
+    name = "answer_question"
+
+    def __init__(self, rag_service: Any) -> None:
+        self.rag_service = rag_service
+
+    def __call__(self, payload: dict[str, Any]) -> dict[str, Any]:
+        goal = " ".join(str(payload.get("goal", "")).split())
+        if not goal:
+            raise AgentToolError("goal must not be empty")
+        project_id = _as_uuid(payload.get("project_id"), "project_id")
+        session_value = payload.get("session_id")
+        session_id = (
+            _as_uuid(session_value, "session_id") if session_value is not None else None
+        )
+        top_k = payload.get("top_k", 8)
+        try:
+            top_k = int(top_k)
+        except (TypeError, ValueError) as error:
+            raise AgentToolError("top_k must be an integer") from error
+        if not 1 <= top_k <= 100:
+            raise AgentToolError("top_k must be between 1 and 100")
+        document_ids = _document_ids(payload)
+        try:
+            result = self.rag_service.process(
+                QueryRequest(
+                    project_id=project_id,
+                    question=goal,
+                    answer_mode="knowledge_base",
+                    session_id=session_id,
+                    top_k=top_k,
+                    context_token_budget=int(payload.get("context_token_budget", 3000)),
+                    document_ids=document_ids,
+                )
+            )
+        except RagError as error:
+            raise AgentToolError(
+                f"RAG {error.code.value}: {error.safe_message}"
+            ) from error
+        except Exception as error:
+            raise AgentToolError("question answering failed") from error
+        return _serialize_query(result)
+
+
 def _document_ids(payload: Mapping[str, Any]) -> tuple[uuid.UUID, ...]:
     raw_ids = payload.get("document_ids", ())
     if raw_ids is None:
@@ -75,3 +161,10 @@ def _document_ids(payload: Mapping[str, Any]) -> tuple[uuid.UUID, ...]:
 def build_read_only_tools(retriever: Retriever) -> dict[str, KnowledgeRetrievalTool]:
     tool = KnowledgeRetrievalTool(retriever)
     return {tool.name: tool}
+
+
+def build_rag_tools(retriever: Retriever, rag_service: Any) -> dict[str, Any]:
+    return {
+        KnowledgeRetrievalTool.name: KnowledgeRetrievalTool(retriever),
+        AnswerQuestionTool.name: AnswerQuestionTool(rag_service),
+    }

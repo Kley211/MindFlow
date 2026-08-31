@@ -29,8 +29,9 @@ the existing project-scoped Retriever, so document ownership, indexed status,
 vector version, and source checksum checks remain in one place. The tool only
 returns serialized evidence snapshots and has no write side effects.
 
-The next increment will bind `answer_question` to the existing RAG service and
-Citation builder, preserving the current refusal and ownership guarantees.
+`answer_question` is now the second integrated tool. It delegates to the
+existing RAG service and serializes its QueryResult, including refusal status,
+Citation snapshots, and telemetry. It does not implement a second answer path.
 
 ## Verification
 
