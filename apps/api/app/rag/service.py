@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 
 from ..db.enums import AnswerMode, ChatRole, RetrievalStatus
@@ -10,8 +11,11 @@ from .context import ContextBuilder
 from .errors import RagError, RagErrorCode
 from .evidence import EvidencePolicy
 from .llm import LLMProvider
-from .models import QueryRequest, QueryResult, QueryTelemetry
+from .models import Context, LLMResponse, QueryRequest, QueryResult, QueryTelemetry
+from .quota import ModelQuotaService
 from .retriever import Retriever
+
+logger = logging.getLogger("mindflow.rag")
 
 
 class RagService:
@@ -29,6 +33,7 @@ class RagService:
         prompt_version: str = "phase5-prompt-v1",
         prompt_price_per_1k: float = 0.0,
         completion_price_per_1k: float = 0.0,
+        model_quota: ModelQuotaService | None = None,
     ) -> None:
         (
             self.uow_factory,
@@ -45,6 +50,7 @@ class RagService:
         )
         self.prompt_price_per_1k = prompt_price_per_1k
         self.completion_price_per_1k = completion_price_per_1k
+        self.model_quota = model_quota
 
     def process(self, request: QueryRequest) -> QueryResult:
         question = " ".join(request.question.split())
@@ -62,7 +68,7 @@ class RagService:
                     retryable=False,
                 ) from exc
         if request.answer_mode == "general_knowledge":
-            response = self.llm.generate(question, None, (), self.prompt_version)
+            response = self._generate(question, None, ())
             citations = self.citation_builder.build(response, {}, allow=False)
             return self._persist(
                 request,
@@ -111,9 +117,7 @@ class RagService:
         context = self.context_builder.build(
             decision.evidence, request.context_token_budget or self.context_token_budget
         )
-        response = self.llm.generate(
-            question, context, tuple(context.source_map), self.prompt_version
-        )
+        response = self._generate(question, context, tuple(context.source_map))
         citations = self.citation_builder.build(response, context.source_map)
         telemetry = QueryTelemetry(
             retrieval_count=len(evidence),
@@ -133,6 +137,30 @@ class RagService:
         return self._persist(
             request, question, response.content, "sufficient", citations, telemetry
         )
+
+    def _generate(
+        self,
+        question: str,
+        context: Context | None,
+        source_tokens: tuple[str, ...],
+    ) -> LLMResponse:
+        reservation = (
+            self.model_quota.reserve() if self.model_quota is not None else None
+        )
+        try:
+            response = self.llm.generate(
+                question, context, source_tokens, self.prompt_version
+            )
+        except Exception:
+            if reservation is not None:
+                try:
+                    reservation.release()
+                except Exception:
+                    logger.exception("failed to release model quota reservation")
+            raise
+        if reservation is not None:
+            reservation.complete(response.prompt_tokens, response.completion_tokens)
+        return response
 
     def _persist(
         self,

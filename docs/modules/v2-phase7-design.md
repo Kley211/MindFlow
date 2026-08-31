@@ -21,7 +21,7 @@ Not started. No friends were invited and no `v2.0.0` tag was created.
 - Close every V1.1 external release gate.
 - Rebuild historical vectors with V2 `user_id` metadata.
 - Complete real HTTPS multi-device and external exposure verification.
-- Implement and test remaining endpoint rate limits and model-call quotas.
+- Review endpoint rate-limit and model-call quota values against private-beta usage.
 - Complete isolated two-user joint restore and failure drills.
 - Run a 5-20 person invitation beta and review metrics.
 

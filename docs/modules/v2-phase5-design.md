@@ -10,9 +10,17 @@
 - Session revocation on account disable.
 - Security events for login, logout, invitation, password and user status operations.
 
-## Partial Items
+## Implemented In Beta Readiness Iteration
 
-Question, upload and file-stream short-window rate limits and model-call quotas are not yet implemented. Admin health, failed-job, storage and backup result summaries remain server/operator functions rather than complete UI panels.
+- Login, upload, question and file-stream short-window limits use an in-process sliding window keyed by account (or client plus email for login).
+- Rate-limit responses use HTTP 429, a stable error code and `Retry-After`.
+- Daily model-call quotas are reserved atomically in PostgreSQL before calling the provider.
+- Failed provider calls release their reservation; successful calls persist actual prompt and completion token totals.
+- A zero request limit or model daily-call limit disables that specific control for local development.
+
+## Remaining Partial Items
+
+Admin health, failed-job, storage and backup result summaries remain server/operator functions rather than complete UI panels. The in-process request limiter is intentionally single-instance; a future multi-instance deployment requires a new ADR and shared limiter.
 
 ## Tests
 
@@ -20,4 +28,4 @@ V2 auth/admin security suite: 4 passed. Existing upload quota and API regression
 
 ## Gate
 
-Not ready for friend beta until remaining endpoint rate limits and model-call accounting are implemented and tested.
+Endpoint limits and model-call accounting are implemented. Friend beta remains blocked by the real HTTPS, historical vector rebuild and isolated restore gates.

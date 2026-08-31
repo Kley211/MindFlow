@@ -13,11 +13,20 @@ class RagErrorCode(str, Enum):
     LLM_RESPONSE_INVALID = "LLM_RESPONSE_INVALID"
     CITATION_INVALID = "CITATION_INVALID"
     CHAT_PERSISTENCE_FAILED = "CHAT_PERSISTENCE_FAILED"
+    MODEL_QUOTA_EXCEEDED = "MODEL_QUOTA_EXCEEDED"
 
 
 class RagError(Exception):
-    def __init__(self, code: RagErrorCode, message: str, *, retryable: bool = False):
+    def __init__(
+        self,
+        code: RagErrorCode,
+        message: str,
+        *,
+        retryable: bool = False,
+        retry_after_seconds: int | None = None,
+    ):
         super().__init__(message)
         self.code = code
         self.safe_message = message
         self.retryable = retryable
+        self.retry_after_seconds = retry_after_seconds

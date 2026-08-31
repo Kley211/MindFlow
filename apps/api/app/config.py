@@ -84,6 +84,15 @@ class Settings(BaseSettings):
     initial_admin_email: str = "admin@example.com"
     initial_admin_password: str = "mindflow-local-2026"
     invitation_ttl_hours: int = Field(default=72, ge=1, le=24 * 30)
+    login_rate_limit_requests: int = Field(default=10, ge=0, le=10000)
+    login_rate_limit_window_seconds: int = Field(default=60, ge=1, le=86400)
+    upload_rate_limit_requests: int = Field(default=10, ge=0, le=10000)
+    upload_rate_limit_window_seconds: int = Field(default=60, ge=1, le=86400)
+    query_rate_limit_requests: int = Field(default=30, ge=0, le=10000)
+    query_rate_limit_window_seconds: int = Field(default=60, ge=1, le=86400)
+    file_rate_limit_requests: int = Field(default=120, ge=0, le=100000)
+    file_rate_limit_window_seconds: int = Field(default=60, ge=1, le=86400)
+    model_daily_call_limit: int = Field(default=200, ge=0, le=1000000)
 
     @field_validator("database_url")
     @classmethod

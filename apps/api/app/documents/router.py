@@ -9,6 +9,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
 from ..auth.dependencies import get_current_user
+from ..ops.dependencies import FileRateLimit, UploadRateLimit
 from .dependencies import DocumentServices, get_document_services
 from .schemas import (
     DocumentDetailResponse,
@@ -36,6 +37,7 @@ DocumentServicesDependency = Annotated[DocumentServices, Depends(get_document_se
             "description": "An already completed document was reused.",
         }
     },
+    dependencies=[UploadRateLimit],
 )
 async def upload_document(
     project_id: uuid.UUID,
@@ -98,7 +100,7 @@ async def rebuild_document(
     )
 
 
-@router.get("/{document_id}/content")
+@router.get("/{document_id}/content", dependencies=[FileRateLimit])
 async def get_document_content(
     project_id: uuid.UUID,
     document_id: uuid.UUID,

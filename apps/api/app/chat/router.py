@@ -7,7 +7,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
 from ..auth.dependencies import get_current_user
+from ..ops.dependencies import QueryRateLimit
 from ..rag.dependencies import RagServices, get_rag_services
+from ..rag.errors import RagError
 from ..rag.models import QueryRequest
 from ..rag.schemas import QueryRequestSchema, QueryResponse
 from .schemas import (
@@ -78,7 +80,11 @@ async def list_messages(
     )
 
 
-@router.post("/sessions/{session_id}/messages", response_model=QueryResponse)
+@router.post(
+    "/sessions/{session_id}/messages",
+    response_model=QueryResponse,
+    dependencies=[QueryRateLimit],
+)
 async def send_message(
     project_id: uuid.UUID,
     session_id: uuid.UUID,
@@ -100,7 +106,7 @@ async def send_message(
     return QueryResponse.from_result(result)
 
 
-@router.post("/sessions/{session_id}/messages/stream")
+@router.post("/sessions/{session_id}/messages/stream", dependencies=[QueryRateLimit])
 async def stream_message(
     project_id: uuid.UUID,
     session_id: uuid.UUID,
@@ -126,6 +132,8 @@ async def stream_message(
             for citation in result.citations:
                 yield f"event: citation\ndata: {json.dumps(citation.__dict__, default=str)}\n\n"
             yield f"event: message_completed\ndata: {json.dumps(QueryResponse.from_result(result).model_dump(), default=str)}\n\n"
+        except RagError as error:
+            yield f"event: error\ndata: {json.dumps({'code': error.code.value, 'message': error.safe_message})}\n\n"
         except Exception:  # noqa: BLE001 - stream must emit a terminal error event.
             yield f"event: error\ndata: {json.dumps({'code': 'CHAT_FAILED', 'message': 'The chat request failed.'})}\n\n"
 

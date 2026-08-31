@@ -14,6 +14,7 @@ from .citation import CitationBuilder
 from .context import ContextBuilder
 from .evidence import EvidencePolicy
 from .llm import OpenAICompatibleLLMProvider
+from .quota import ModelQuotaService
 from .retriever import Retriever
 from .service import RagService
 
@@ -99,6 +100,7 @@ def build_rag_services(settings: Settings) -> RagServices:
         prompt_version=settings.llm_prompt_version,
         prompt_price_per_1k=settings.llm_prompt_price_per_1k,
         completion_price_per_1k=settings.llm_completion_price_per_1k,
+        model_quota=ModelQuotaService(uow_factory, settings.model_daily_call_limit),
     )
     return RagServices(
         rag,

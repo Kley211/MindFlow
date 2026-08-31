@@ -24,6 +24,7 @@ from .documents.router import router as documents_router
 from .health import Checker, check_dependency, serialize_status
 from .logging_config import configure_logging
 from .ops.metrics import MetricsCollector
+from .ops.rate_limit import RateLimitError, SlidingWindowRateLimiter
 from .ops.router import router as ops_router
 from .projects.errors import ProjectError
 from .projects.router import router as projects_router
@@ -55,6 +56,7 @@ def create_app(
     app.state.settings = settings
     app.state.document_services_lock = threading.Lock()
     app.state.metrics_collector = MetricsCollector()
+    app.state.rate_limiter = SlidingWindowRateLimiter()
     app.state.rag_services = build_rag_services(settings)
     app.state.auth_service = AuthService(
         app.state.rag_services.rag.uow_factory,
@@ -204,10 +206,15 @@ def create_app(
     async def rag_error(request: Request, error: RagError):
         request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
         status = 503 if error.retryable else 502
+        headers = {"X-Request-ID": request_id}
         if error.code.value in {"INVALID_QUERY"}:
             status = 422
         if error.code.value in {"SESSION_NOT_FOUND", "PROJECT_NOT_FOUND"}:
             status = 404
+        if error.code.value == "MODEL_QUOTA_EXCEEDED":
+            status = 429
+            if error.retry_after_seconds is not None:
+                headers["Retry-After"] = str(error.retry_after_seconds)
         return JSONResponse(
             {
                 "error": {
@@ -218,7 +225,28 @@ def create_app(
                 "request_id": request_id,
             },
             status_code=status,
-            headers={"X-Request-ID": request_id},
+            headers=headers,
+        )
+
+    @app.exception_handler(RateLimitError)
+    async def rate_limit_error(request: Request, error: RateLimitError):
+        request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
+        return JSONResponse(
+            {
+                "error": {
+                    "code": "RATE_LIMIT_EXCEEDED",
+                    "message": "Too many requests. Try again later.",
+                    "details": {
+                        "retry_after_seconds": error.retry_after_seconds,
+                    },
+                },
+                "request_id": request_id,
+            },
+            status_code=429,
+            headers={
+                "Retry-After": str(error.retry_after_seconds),
+                "X-Request-ID": request_id,
+            },
         )
 
     @app.exception_handler(ChatError)

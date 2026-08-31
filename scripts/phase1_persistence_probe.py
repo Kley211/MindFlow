@@ -16,6 +16,14 @@ def seed() -> None:
     engine = create_engine(os.environ["DATABASE_URL"])
     with engine.begin() as connection:
         connection.execute(
+            text(
+                "INSERT INTO projects (id, name, status) "
+                "VALUES (:id, 'Phase1 persistence probe', 'active') "
+                "ON CONFLICT (id) DO NOTHING"
+            ),
+            {"id": PROJECT_ID},
+        )
+        connection.execute(
             text("DELETE FROM documents WHERE id = :id"), {"id": MARKER_ID}
         )
         connection.execute(

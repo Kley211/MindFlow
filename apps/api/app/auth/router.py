@@ -4,6 +4,7 @@ from datetime import datetime
 from fastapi import APIRouter, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
+from ..ops.dependencies import enforce_login_rate_limit
 from .dependencies import AuthServiceDependency, CurrentUser
 from .schemas import (
     ChangePasswordRequest,
@@ -55,6 +56,7 @@ async def login(
     response: Response,
     service: AuthServiceDependency,
 ) -> SessionResponse:
+    enforce_login_rate_limit(request, str(payload.email))
     grant = await run_in_threadpool(
         service.authenticate,
         str(payload.email),

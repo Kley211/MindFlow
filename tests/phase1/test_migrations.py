@@ -11,6 +11,7 @@ EXPECTED_TABLES = {
     "chat_messages",
     "notes",
     "projects",
+    "user_model_usage",
 }
 
 

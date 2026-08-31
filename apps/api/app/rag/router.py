@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 
 from ..auth.dependencies import get_current_user
+from ..ops.dependencies import QueryRateLimit
 from .dependencies import RagServices, get_rag_services
 from .models import QueryRequest
 from .schemas import QueryRequestSchema, QueryResponse
@@ -15,7 +16,7 @@ router = APIRouter(
 RagServicesDependency = Annotated[RagServices, Depends(get_rag_services)]
 
 
-@router.post("/query", response_model=QueryResponse)
+@router.post("/query", response_model=QueryResponse, dependencies=[QueryRateLimit])
 async def query_project(
     project_id: uuid.UUID,
     payload: QueryRequestSchema,

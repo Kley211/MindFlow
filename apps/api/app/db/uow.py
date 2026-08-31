@@ -14,6 +14,7 @@ from .repositories import (
     NoteRepository,
     ProjectRepository,
     SecurityEventRepository,
+    UserModelUsageRepository,
     UserRepository,
 )
 
@@ -26,6 +27,7 @@ class SqlAlchemyUnitOfWork:
         self.session = self.session_factory()
         self.projects = ProjectRepository(self.session)
         self.users = UserRepository(self.session)
+        self.model_usage = UserModelUsageRepository(self.session)
         self.invitations = InvitationRepository(self.session)
         self.auth_sessions = AuthSessionRepository(self.session)
         self.security_events = SecurityEventRepository(self.session)

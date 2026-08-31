@@ -1,10 +1,11 @@
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, cast
 
 from sqlalchemy import Select, delete, func, select, text, update
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -27,6 +28,7 @@ from .models import (
     Project,
     SecurityEvent,
     User,
+    UserModelUsage,
 )
 
 
@@ -67,6 +69,60 @@ class UserRepository(Repository[User]):
         return self.session.scalars(
             select(User).order_by(User.created_at.desc(), User.id)
         ).all()
+
+
+class UserModelUsageRepository(Repository[UserModelUsage]):
+    model = UserModelUsage
+
+    def reserve_call(self, owner_id: uuid.UUID, usage_date: date, limit: int) -> bool:
+        statement = (
+            postgresql_insert(UserModelUsage)
+            .values(
+                owner_id=owner_id,
+                usage_date=usage_date,
+                call_count=1,
+                token_count=0,
+            )
+            .on_conflict_do_update(
+                index_elements=[
+                    UserModelUsage.owner_id,
+                    UserModelUsage.usage_date,
+                ],
+                set_={
+                    "call_count": UserModelUsage.call_count + 1,
+                    "updated_at": func.now(),
+                },
+                where=UserModelUsage.call_count < limit,
+            )
+            .returning(UserModelUsage.call_count)
+        )
+        return self.session.scalar(statement) is not None
+
+    def release_call(self, owner_id: uuid.UUID, usage_date: date) -> None:
+        self.session.execute(
+            update(UserModelUsage)
+            .where(
+                UserModelUsage.owner_id == owner_id,
+                UserModelUsage.usage_date == usage_date,
+            )
+            .values(
+                call_count=func.greatest(UserModelUsage.call_count - 1, 0),
+                updated_at=func.now(),
+            )
+        )
+
+    def add_tokens(self, owner_id: uuid.UUID, usage_date: date, tokens: int) -> None:
+        self.session.execute(
+            update(UserModelUsage)
+            .where(
+                UserModelUsage.owner_id == owner_id,
+                UserModelUsage.usage_date == usage_date,
+            )
+            .values(
+                token_count=UserModelUsage.token_count + tokens,
+                updated_at=func.now(),
+            )
+        )
 
 
 class InvitationRepository(Repository[Invitation]):
