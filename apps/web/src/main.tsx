@@ -26,7 +26,7 @@ type StudyMode = "question" | "summary" | "practice";
 
 const activeProjectStorageKey = "mindflow.last-project-id.v1.1";
 const maxUploadBytes = 500 * 1024 * 1024;
-const projectColors = ["#7668f7", "#4f8df7", "#28b4e8", "#b456cc", "#ff941a"];
+const projectColors = ["#147d6f", "#d86045", "#2f6f9f", "#b88a2f", "#6f5d91"];
 function colorProjects(items: ApiProject[]): Project[] {
   return items.map((item, index) => ({ ...item, color: projectColors[index % projectColors.length] }));
 }
