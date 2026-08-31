@@ -1,0 +1,36 @@
+# V2 Agent Phase 1: Bounded Learning Agent Core
+
+## Scope
+
+This phase adds the local Agent kernel. It does not require a cloud server,
+public HTTPS, a new model provider, or a background queue. A user goal is
+normalized, classified into a small intent set, and converted into a bounded
+plan whose steps declare their tools, evidence requirements, and dependencies.
+
+## Safety Contract
+
+- Plans contain at most five steps, with three as the default practical limit.
+- Knowledge work starts with retrieval and every answer-producing step requires
+  evidence.
+- The executor can call only tools explicitly registered by the application.
+- A missing tool, failed dependency, or tool exception fails closed.
+- The execution trace records each step status and output for replay/debugging.
+- This phase does not permit autonomous writes, account changes, file deletion,
+  or unreviewed external side effects.
+
+## Current Intents
+
+- `question`: retrieve evidence, then answer or refuse.
+- `summary`: retrieve evidence, then summarize it.
+- `practice`: retrieve evidence, draft exercises, then check grounding.
+
+The tools are intentionally contracts rather than production integrations in
+this phase. The next increment will bind `retrieve_knowledge` and
+`answer_question` to the existing project-scoped RAG service and Citation
+builder, preserving the current refusal and ownership guarantees.
+
+## Verification
+
+The unit suite covers normalization, intent selection, bounded plans,
+dependency ordering, missing-tool failures, and replayable traces. Real model
+calls and remote deployment remain separate acceptance gates.
