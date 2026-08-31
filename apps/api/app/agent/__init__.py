@@ -5,6 +5,7 @@ from .models import AgentPlan, AgentStep, AgentStepResult, AgentTrace
 from .planner import AgentPlanner
 from .tools import (
     AnswerQuestionTool,
+    BuildLearningPlanTool,
     DraftPracticeTool,
     GroundingCheckTool,
     KnowledgeRetrievalTool,
@@ -24,6 +25,7 @@ __all__ = [
     "AgentToolError",
     "AgentTrace",
     "AnswerQuestionTool",
+    "BuildLearningPlanTool",
     "DraftPracticeTool",
     "GroundingCheckTool",
     "KnowledgeRetrievalTool",

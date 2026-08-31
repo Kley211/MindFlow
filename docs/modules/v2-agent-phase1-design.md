@@ -54,6 +54,11 @@ reported as grounded.
 otherwise it fails before opening the ChatService write path. Duplicate saves
 remain idempotent through the existing source-message uniqueness rule.
 
+`build_learning_plan` is the seventh tool. It produces a draft plan from
+retrieved evidence and optional cited practice output. The plan links every
+unit to source tokens, exposes review checkpoints, and has no persistence or
+progress claims; future iterations can add explicit user progress storage.
+
 ## Verification
 
 The unit suite covers normalization, intent selection, bounded plans,

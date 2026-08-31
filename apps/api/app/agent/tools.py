@@ -293,6 +293,59 @@ class SaveNoteTool:
         }
 
 
+class BuildLearningPlanTool:
+    """Build a small evidence-linked learning plan without side effects."""
+
+    name = "build_learning_plan"
+
+    def __call__(self, payload: dict[str, Any]) -> dict[str, Any]:
+        retrieval = payload.get("retrieve")
+        if not isinstance(retrieval, dict) or not isinstance(
+            retrieval.get("evidence"), list
+        ):
+            raise AgentToolError("build_learning_plan requires retrieved evidence")
+        evidence = [item for item in retrieval["evidence"] if isinstance(item, dict)]
+        if not evidence:
+            raise AgentToolError("build_learning_plan requires non-empty evidence")
+        goal = " ".join(str(payload.get("goal", "")).split()) or "掌握项目资料"
+        tokens = [f"S{index}" for index in range(1, len(evidence) + 1)]
+        sources = [
+            {
+                "source_token": token,
+                "document_filename": item.get("document_filename"),
+                "page_number": item.get("page_number"),
+            }
+            for token, item in zip(tokens, evidence, strict=True)
+        ]
+        practice = payload.get("draft")
+        checkpoint = (
+            "完成练习题并通过 Citation 校验"
+            if isinstance(practice, dict) and practice.get("citations")
+            else "用自己的话复述核心概念，并回看对应来源"
+        )
+        return {
+            "goal": goal,
+            "status": "draft",
+            "units": [
+                {
+                    "title": "阅读并标注核心证据",
+                    "action": "阅读检索到的资料片段，记录关键定义和约束",
+                    "source_tokens": tokens,
+                },
+                {
+                    "title": "复述与检查理解",
+                    "action": checkpoint,
+                    "source_tokens": tokens,
+                },
+            ],
+            "checkpoints": [
+                "能解释资料中的核心概念",
+                "能指出结论对应的来源片段",
+            ],
+            "sources": sources,
+        }
+
+
 def _document_ids(payload: Mapping[str, Any]) -> tuple[uuid.UUID, ...]:
     raw_ids = payload.get("document_ids", ())
     if raw_ids is None:
@@ -316,6 +369,7 @@ def build_rag_tools(retriever: Retriever, rag_service: Any) -> dict[str, Any]:
         SummarizeKnowledgeTool.name: SummarizeKnowledgeTool(rag_service),
         DraftPracticeTool.name: DraftPracticeTool(rag_service),
         GroundingCheckTool.name: GroundingCheckTool(),
+        BuildLearningPlanTool.name: BuildLearningPlanTool(),
     }
 
 
