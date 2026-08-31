@@ -24,10 +24,13 @@ plan whose steps declare their tools, evidence requirements, and dependencies.
 - `summary`: retrieve evidence, then summarize it.
 - `practice`: retrieve evidence, draft exercises, then check grounding.
 
-The tools are intentionally contracts rather than production integrations in
-this phase. The next increment will bind `retrieve_knowledge` and
-`answer_question` to the existing project-scoped RAG service and Citation
-builder, preserving the current refusal and ownership guarantees.
+`retrieve_knowledge` is the first integrated read-only tool. It delegates to
+the existing project-scoped Retriever, so document ownership, indexed status,
+vector version, and source checksum checks remain in one place. The tool only
+returns serialized evidence snapshots and has no write side effects.
+
+The next increment will bind `answer_question` to the existing RAG service and
+Citation builder, preserving the current refusal and ownership guarantees.
 
 ## Verification
 
