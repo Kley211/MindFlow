@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from .agent.router import router as agent_router
 from .auth.errors import AuthError
 from .auth.router import admin_router
 from .auth.router import router as auth_router
@@ -80,6 +81,7 @@ def create_app(
     app.include_router(documents_router)
     app.include_router(rag_router)
     app.include_router(chat_router)
+    app.include_router(agent_router)
     app.include_router(ops_router)
     app.add_middleware(
         CORSMiddleware,

@@ -59,6 +59,14 @@ retrieved evidence and optional cited practice output. The plan links every
 unit to source tokens, exposes review checkpoints, and has no persistence or
 progress claims; future iterations can add explicit user progress storage.
 
+## API Entry Point
+
+`POST /api/v1/projects/{project_id}/agent/run` accepts a goal plus optional
+session, retrieval scope, and confirmation fields. It returns the bounded plan
+and each execution result, making failures and intermediate evidence visible to
+the client. The endpoint uses the existing query rate limit and authenticated
+project scope. It does not introduce background execution or autonomous loops.
+
 ## Verification
 
 The unit suite covers normalization, intent selection, bounded plans,
