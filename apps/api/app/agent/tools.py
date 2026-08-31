@@ -171,6 +171,32 @@ class SummarizeKnowledgeTool(AnswerQuestionTool):
         return super().__call__(summary_payload)
 
 
+class DraftPracticeTool(SummarizeKnowledgeTool):
+    """Draft evidence-backed exercises without creating persistent records."""
+
+    name = "draft_practice"
+
+    def __call__(self, payload: dict[str, Any]) -> dict[str, Any]:
+        output = super().__call__(
+            {
+                **payload,
+                "goal": f"基于项目资料生成三道练习题，并为每道题标注证据来源：{payload.get('goal', '')}",
+            }
+        )
+        if output["retrieval_status"] != "sufficient":
+            raise AgentToolError("draft_practice requires sufficient evidence")
+        if not output["citations"]:
+            raise AgentToolError("draft_practice requires cited evidence")
+        return {
+            "instruction": "Generate three evidence-backed exercises",
+            "content": output["content"],
+            "citations": output["citations"],
+            "message_id": output["message_id"],
+            "session_id": output["session_id"],
+            "telemetry": output["telemetry"],
+        }
+
+
 def _document_ids(payload: Mapping[str, Any]) -> tuple[uuid.UUID, ...]:
     raw_ids = payload.get("document_ids", ())
     if raw_ids is None:
@@ -192,4 +218,5 @@ def build_rag_tools(retriever: Retriever, rag_service: Any) -> dict[str, Any]:
         KnowledgeRetrievalTool.name: KnowledgeRetrievalTool(retriever),
         AnswerQuestionTool.name: AnswerQuestionTool(rag_service),
         SummarizeKnowledgeTool.name: SummarizeKnowledgeTool(rag_service),
+        DraftPracticeTool.name: DraftPracticeTool(rag_service),
     }

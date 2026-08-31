@@ -39,6 +39,11 @@ service with an explicit summary instruction. This preserves the existing
 quota, refusal, persistence, and Citation behavior while the RAG layer does not
 yet expose context injection for avoiding a second retrieval.
 
+`draft_practice` is the fourth tool. It uses the same evidence gate and RAG
+path, but rejects a successful-looking response unless it is marked sufficient
+and includes at least one verified Citation. It returns a draft only; it does
+not save exercises or alter user data.
+
 ## Verification
 
 The unit suite covers normalization, intent selection, bounded plans,
