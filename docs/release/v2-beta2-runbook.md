@@ -63,3 +63,37 @@ and volumes unless `-KeepRestored` is supplied.
 
 For the Phase 7 gate, set `MINDFLOW_COMPOSE_FILES` to a semicolon-separated
 list, for example `deploy\compose.yml;deploy\compose.private.yml`.
+
+## Public HTTPS Acceptance
+
+Run this command from a network outside the server. It verifies the public TLS
+certificate and remaining lifetime, HTTP-to-HTTPS redirect, frontend and API
+health endpoints, security headers, and that the internal service ports 5173,
+8000, 1224, and 5432 cannot be reached from the probe host.
+
+```powershell
+.\scripts\v2-https-acceptance.ps1 `
+  -Url https://mindflow.example.com
+```
+
+To also verify a real authenticated session, put the password in an environment
+variable so it is not exposed in process arguments or the JSON evidence:
+
+```powershell
+$env:MINDFLOW_ACCEPTANCE_PASSWORD = "<password>"
+.\scripts\v2-https-acceptance.ps1 `
+  -Url https://mindflow.example.com `
+  -LoginEmail admin@example.com
+Remove-Item Env:MINDFLOW_ACCEPTANCE_PASSWORD
+```
+
+The authenticated check requires both cookies to be `Secure` with an accepted
+`SameSite` value, requires the session cookie to be `HttpOnly`, and requires the
+CSRF cookie to remain readable by the web application. It also calls `/me` and
+logs the test session out. The evidence contains attributes only, never cookie
+values or the password.
+
+Keep the generated `artifacts/https-acceptance-*.json` with the release record.
+A passing script is not evidence of real device compatibility: complete a
+manual sign-in, document upload/read, chat citation, refresh, and sign-out flow
+on one physical phone and one physical tablet before opening the beta.
