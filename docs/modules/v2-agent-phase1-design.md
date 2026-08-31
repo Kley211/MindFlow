@@ -33,6 +33,12 @@ returns serialized evidence snapshots and has no write side effects.
 existing RAG service and serializes its QueryResult, including refusal status,
 Citation snapshots, and telemetry. It does not implement a second answer path.
 
+`summarize_knowledge` is the third tool. It requires the previous retrieval
+step to contain at least one evidence item, then delegates to the same RAG
+service with an explicit summary instruction. This preserves the existing
+quota, refusal, persistence, and Citation behavior while the RAG layer does not
+yet expose context injection for avoiding a second retrieval.
+
 ## Verification
 
 The unit suite covers normalization, intent selection, bounded plans,

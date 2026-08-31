@@ -147,6 +147,30 @@ class AnswerQuestionTool:
         return _serialize_query(result)
 
 
+class SummarizeKnowledgeTool(AnswerQuestionTool):
+    """Summarize only after a previous retrieval step found evidence."""
+
+    name = "summarize_knowledge"
+
+    def __call__(self, payload: dict[str, Any]) -> dict[str, Any]:
+        retrieval = payload.get("retrieve")
+        try:
+            evidence_count = (
+                int(retrieval.get("count", 0)) if isinstance(retrieval, dict) else 0
+            )
+        except (TypeError, ValueError) as error:
+            raise AgentToolError(
+                "summarize_knowledge requires non-empty retrieved evidence"
+            ) from error
+        if evidence_count < 1:
+            raise AgentToolError(
+                "summarize_knowledge requires non-empty retrieved evidence"
+            )
+        summary_payload = dict(payload)
+        summary_payload["goal"] = f"总结以下项目资料相关问题：{payload.get('goal', '')}"
+        return super().__call__(summary_payload)
+
+
 def _document_ids(payload: Mapping[str, Any]) -> tuple[uuid.UUID, ...]:
     raw_ids = payload.get("document_ids", ())
     if raw_ids is None:
@@ -167,4 +191,5 @@ def build_rag_tools(retriever: Retriever, rag_service: Any) -> dict[str, Any]:
     return {
         KnowledgeRetrievalTool.name: KnowledgeRetrievalTool(retriever),
         AnswerQuestionTool.name: AnswerQuestionTool(rag_service),
+        SummarizeKnowledgeTool.name: SummarizeKnowledgeTool(rag_service),
     }

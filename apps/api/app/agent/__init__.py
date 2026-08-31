@@ -6,6 +6,7 @@ from .planner import AgentPlanner
 from .tools import (
     AnswerQuestionTool,
     KnowledgeRetrievalTool,
+    SummarizeKnowledgeTool,
     build_rag_tools,
     build_read_only_tools,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "AgentTrace",
     "AnswerQuestionTool",
     "KnowledgeRetrievalTool",
+    "SummarizeKnowledgeTool",
     "build_rag_tools",
     "build_read_only_tools",
 ]
