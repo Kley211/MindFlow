@@ -1,3 +1,4 @@
+import re
 import uuid
 from collections.abc import Mapping
 from typing import Any
@@ -197,6 +198,60 @@ class DraftPracticeTool(SummarizeKnowledgeTool):
         }
 
 
+class GroundingCheckTool:
+    """Verify output citations against the immediately preceding retrieval."""
+
+    name = "check_grounding"
+
+    def __call__(self, payload: dict[str, Any]) -> dict[str, Any]:
+        retrieval = payload.get("retrieve")
+        candidate = payload.get("draft") or payload.get("answer")
+        if not isinstance(retrieval, dict) or not isinstance(candidate, dict):
+            raise AgentToolError("check_grounding requires retrieval and answer output")
+        evidence = retrieval.get("evidence")
+        citations = candidate.get("citations")
+        if not isinstance(evidence, list) or not isinstance(citations, list):
+            raise AgentToolError(
+                "check_grounding requires evidence and citations lists"
+            )
+        by_token = {f"S{index}": item for index, item in enumerate(evidence, 1)}
+        issues: list[str] = []
+        checked = 0
+        for citation in citations:
+            if not isinstance(citation, dict):
+                issues.append("citation is not an object")
+                continue
+            token = citation.get("source_token")
+            if not isinstance(token, str) or not re.fullmatch(r"S[1-9][0-9]*", token):
+                issues.append("citation source token is invalid")
+                continue
+            source = by_token.get(token)
+            if not isinstance(source, dict):
+                issues.append(f"citation source is unavailable: {token}")
+                continue
+            mismatches = [
+                field
+                for field in (
+                    "document_id",
+                    "chunk_id",
+                    "page_number",
+                    "char_start",
+                    "char_end",
+                )
+                if citation.get(field) != source.get(field)
+            ]
+            if mismatches:
+                issues.append(f"citation {token} mismatch: {', '.join(mismatches)}")
+                continue
+            checked += 1
+        return {
+            "grounded": bool(citations) and not issues and checked == len(citations),
+            "checked_citations": checked,
+            "citation_count": len(citations),
+            "issues": issues,
+        }
+
+
 def _document_ids(payload: Mapping[str, Any]) -> tuple[uuid.UUID, ...]:
     raw_ids = payload.get("document_ids", ())
     if raw_ids is None:
@@ -219,4 +274,5 @@ def build_rag_tools(retriever: Retriever, rag_service: Any) -> dict[str, Any]:
         AnswerQuestionTool.name: AnswerQuestionTool(rag_service),
         SummarizeKnowledgeTool.name: SummarizeKnowledgeTool(rag_service),
         DraftPracticeTool.name: DraftPracticeTool(rag_service),
+        GroundingCheckTool.name: GroundingCheckTool(),
     }

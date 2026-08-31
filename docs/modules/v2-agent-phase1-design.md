@@ -44,6 +44,11 @@ path, but rejects a successful-looking response unless it is marked sufficient
 and includes at least one verified Citation. It returns a draft only; it does
 not save exercises or alter user data.
 
+`check_grounding` is the fifth tool. It compares Citation identity and source
+ranges against the preceding retrieval snapshot. It returns an explicit
+`grounded` boolean and issue list; an empty or mismatched Citation set is never
+reported as grounded.
+
 ## Verification
 
 The unit suite covers normalization, intent selection, bounded plans,
