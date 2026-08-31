@@ -82,6 +82,33 @@ export type Note = {
   updated_at: string;
 };
 
+export type AgentStep = {
+  id: string;
+  tool: string;
+  purpose: string;
+  requires_evidence: boolean;
+  depends_on: string[];
+};
+
+export type AgentStepResult = {
+  step_id: string;
+  status: "pending" | "running" | "succeeded" | "failed" | "skipped";
+  output: unknown;
+  error: string | null;
+};
+
+export type AgentRun = {
+  status: "planned" | "completed" | "failed";
+  plan: {
+    goal: string;
+    intent: string;
+    max_steps: number;
+    requires_user_confirmation: boolean;
+    steps: AgentStep[];
+  };
+  results: AgentStepResult[];
+};
+
 type ApiErrorPayload = { error?: { message?: string; code?: string } };
 
 export class ApiError extends Error {
@@ -207,6 +234,23 @@ export async function sendMessage(
     body: JSON.stringify({
       question,
       answer_mode: answerMode,
+      document_ids: documentIds?.length ? documentIds : undefined,
+    }),
+  });
+}
+
+export async function runAgent(
+  projectId: string,
+  goal: string,
+  sessionId?: string,
+  documentIds?: string[],
+): Promise<AgentRun> {
+  return request(`${projectPath(projectId)}/agent/run`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      goal,
+      session_id: sessionId || undefined,
       document_ids: documentIds?.length ? documentIds : undefined,
     }),
   });

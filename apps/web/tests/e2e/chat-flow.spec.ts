@@ -36,6 +36,12 @@ test("project, library, refusal, general knowledge, and note flow", async ({ pag
       messages = [...messages, user, assistant];
       return route.fulfill({ json: { message_id: assistant.id, session_id: sessionId, content: assistant.content, answer_mode: assistant.answer_mode, retrieval_status: assistant.retrieval_status, citations: [] } });
     }
+    if (url.pathname.endsWith("/agent/run") && method === "POST") {
+      const user = { id: "agent-user", session_id: sessionId, role: "user", content: body.goal, answer_mode: null, retrieval_status: null, citations: [], created_at: timestamp };
+      const assistant = { id: "agent-practice", session_id: sessionId, role: "assistant", content: "1. Evidence-backed practice question [S1]", answer_mode: "knowledge_base", retrieval_status: "sufficient", citations: [{ source_token: "S1", document_id: documentId, chunk_id: "44444444-4444-4444-8444-444444444444", document_filename: "A-very-long-source-document-name-for-responsive-verification.pdf", page_number: 2, char_start: 0, char_end: 20 }], created_at: timestamp };
+      messages = [...messages, user, assistant];
+      return route.fulfill({ json: { status: "completed", plan: { goal: body.goal, intent: "practice", max_steps: 3, requires_user_confirmation: false, steps: [{ id: "retrieve", tool: "retrieve_knowledge", purpose: "Find evidence", requires_evidence: true, depends_on: [] }, { id: "draft", tool: "draft_practice", purpose: "Draft exercises", requires_evidence: true, depends_on: ["retrieve"] }, { id: "check", tool: "check_grounding", purpose: "Check grounding", requires_evidence: true, depends_on: ["draft"] }] }, results: [{ step_id: "retrieve", status: "succeeded", output: { count: 1 }, error: null }, { step_id: "draft", status: "succeeded", output: { session_id: sessionId, message_id: assistant.id, citations: assistant.citations }, error: null }, { step_id: "check", status: "succeeded", output: { grounded: true }, error: null }] } });
+    }
     if (url.pathname.endsWith("/chat/notes") && method === "GET") return route.fulfill({ json: { items: notes, total: notes.length } });
     if (url.pathname.endsWith("/chat/notes") && method === "POST") {
       const note = { id: "note-1", project_id: projectId, source_message_id: body.source_message_id, question: "Question", answer: "General knowledge answer", addition: null, answer_mode: "general_knowledge", citations: [], created_at: timestamp, updated_at: timestamp };
@@ -70,6 +76,12 @@ test("project, library, refusal, general knowledge, and note flow", async ({ pag
   await expect(page.getByText("General knowledge answer")).toBeVisible();
   await expect(page.getByText("以下内容来自模型通用知识，未引用项目资料，请自行核验。")).toBeVisible();
   await page.getByRole("button", { name: "存为卡片" }).last().click();
+  await page.getByRole("button", { name: "练习", exact: true }).click();
+  await page.getByPlaceholder("输入需要练习的主题...").fill("向量归属");
+  await page.getByRole("button", { name: "发送" }).click();
+  await expect(page.getByText("Agent 执行")).toBeVisible();
+  await expect(page.getByText("校验证据")).toBeVisible();
+  await expect(page.getByText("1. Evidence-backed practice question [S1]")).toBeVisible();
 
   if (testInfo.project.name !== "desktop") await page.getByRole("button", { name: "打开导航" }).click();
   await page.getByRole("button", { name: /^知识卡片/ }).click();

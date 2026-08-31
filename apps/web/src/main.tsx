@@ -4,15 +4,16 @@ import {
   AlertCircle, BookOpen, Bookmark, Check, ChevronRight, FileText,
   FolderOpen, Grid3X3, Home, Library, List, LoaderCircle, Menu,
   LogOut, MessageSquareText, Paperclip, Pencil, Plus, RefreshCw,
-  Search, Send, Shield, Sparkles, Trash2, Upload, WifiOff, X,
+  Search, Send, Shield, Sparkles, Trash2, Upload, WifiOff, X, ListChecks,
 } from "lucide-react";
 import {
   Citation, Document, Message, Note, Project as ApiProject, Session,
   createProject as createProjectApi, createSession, deleteDocument, deleteNote,
   deleteProject, documentContentUrl, listDocuments, listMessages, listNotes,
   listProjects, listSessions, rebuildDocument, saveNote, sendMessage,
+  runAgent,
   createInvitation, getCurrentUser, listUsers, login, logout, register, setUserActive, updateNote, updateProject, uploadDocument,
-  type CurrentUser,
+  type AgentRun, type CurrentUser,
 } from "./api";
 import landscape from "./assets/knowledge-landscape.png";
 import "./styles.css";
@@ -21,6 +22,7 @@ type View = "home" | "study" | "library" | "cards";
 type Project = ApiProject & { color: string };
 type KnowledgeCard = { id: string; title: string; body: string; source: string; tag: string; createdAt: string; addition: string; citations: Citation[]; answerMode: Note["answer_mode"] };
 type DeleteTarget = { kind: "project"; project: Project } | { kind: "document"; document: Document } | { kind: "card"; card: KnowledgeCard };
+type StudyMode = "question" | "summary" | "practice";
 
 const activeProjectStorageKey = "mindflow.last-project-id.v1.1";
 const maxUploadBytes = 500 * 1024 * 1024;
@@ -40,6 +42,8 @@ function App(props: { user: CurrentUser; onLogout: () => void }) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionId, setSessionId] = useState("");
   const [question, setQuestion] = useState("");
+  const [studyMode, setStudyMode] = useState<StudyMode>("question");
+  const [agentRun, setAgentRun] = useState<AgentRun | null>(null);
   const [loading, setLoading] = useState(true);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -178,6 +182,29 @@ function App(props: { user: CurrentUser; onLogout: () => void }) {
       setError(cause instanceof Error ? cause.message : "提问失败");
     } finally { setThinking(false); }
   }
+  async function handleAgent(event: React.FormEvent) {
+    event.preventDefault();
+    const value = question.trim();
+    if (!value || thinking) return;
+    if (!documents.some((item) => item.processing_status === "completed")) {
+      setError("当前项目没有已完成解析的资料。"); setView("library"); return;
+    }
+    const selected = documents.filter((item) => selectedIds.has(item.id) && item.processing_status === "completed");
+    const goal = studyMode === "summary" ? `总结：${value}` : `生成练习题：${value}`;
+    setQuestion(""); setThinking(true); setError(""); setAgentRun(null);
+    try {
+      const run = await runAgent(projectId, goal, sessionId || undefined, selected.length ? selected.map((item) => item.id) : undefined);
+      setAgentRun(run);
+      const output = [...run.results].reverse().map((item) => item.output).find((item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && "session_id" in item));
+      const nextSession = typeof output?.session_id === "string" ? output.session_id : sessionId;
+      setSessions(await listSessions(projectId));
+      if (nextSession) {
+        setSessionId(nextSession);
+        setMessages(await listMessages(projectId, nextSession));
+      }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Agent 执行失败"); }
+    finally { setThinking(false); }
+  }
   async function handleSave(message: Message) {
     if (message.id.startsWith("local-")) return;
     try {
@@ -256,7 +283,7 @@ function App(props: { user: CurrentUser; onLogout: () => void }) {
       {apiOnline === false && <div className="offline-banner"><WifiOff size={16} />当前后端不可用。<button onClick={() => void loadWorkspace()}>重新连接</button></div>}
       {view === "cards" && <CardsView cards={realCards} realCardCount={realCards.length} documents={documents} sessions={sessions} onStudy={() => navigate("study")} onUpload={() => fileInput.current?.click()} onLibrary={() => navigate("library")} onOpen={setOpenCard} onEdit={handleEditCard} onDelete={handleDeleteCard} />}
       {view === "home" && <DashboardView documents={documents} cards={realCards} sessions={sessions} projectName={project.name} onNavigate={navigate} onUpload={() => fileInput.current?.click()} onOpenCard={setOpenCard} />}
-      {view === "study" && <StudyView documents={documents} selectedIds={selectedIds} setSelectedIds={setSelectedIds} sessions={sessions} sessionId={sessionId} messages={messages} notes={notes} question={question} setQuestion={setQuestion} thinking={thinking} onSession={(id) => void handleSession(id)} onNewSession={() => void handleSession("")} onSend={handleSend} onGeneral={(value) => void handleSend(undefined, "general_knowledge", value)} onCitation={setCitation} onSave={handleSave} onUpload={() => fileInput.current?.click()} />}
+      {view === "study" && <StudyView documents={documents} selectedIds={selectedIds} setSelectedIds={setSelectedIds} sessions={sessions} sessionId={sessionId} messages={messages} notes={notes} question={question} setQuestion={setQuestion} thinking={thinking} mode={studyMode} onMode={(mode) => { setStudyMode(mode); setAgentRun(null); }} agentRun={agentRun} onSession={(id) => void handleSession(id)} onNewSession={() => void handleSession("")} onSend={studyMode === "question" ? handleSend : handleAgent} onGeneral={(value) => void handleSend(undefined, "general_knowledge", value)} onCitation={setCitation} onSave={handleSave} onUpload={() => fileInput.current?.click()} />}
       {view === "library" && <LibraryView documents={documents} selectedIds={selectedIds} setSelectedIds={setSelectedIds} loading={loading} uploading={uploading} onUpload={() => fileInput.current?.click()} onStudy={() => navigate("study")} onDelete={handleDelete} onRebuild={handleRebuild} />}
     </main>
     {citation && <CitationDrawer projectId={projectId} citation={citation} onClose={() => setCitation(null)} />}
@@ -328,12 +355,12 @@ function DashboardView(props: { documents: Document[]; cards: KnowledgeCard[]; s
   return <div className="page dashboard-page"><div className="page-title-row"><div><p className="eyebrow">今日工作台</p><h1>{props.projectName}</h1><p>从最近资料继续研读，或把重要回答沉淀成知识卡片。</p></div><button className="solid-button" onClick={props.onUpload}><Upload size={17} />添加资料</button></div><div className="dashboard-grid"><button onClick={() => props.onNavigate("library")}><Library size={22} /><strong>{props.documents.length}</strong><span>资料总数</span></button><button onClick={() => props.onNavigate("cards")}><Bookmark size={22} /><strong>{props.cards.length}</strong><span>知识卡片</span></button><button onClick={() => props.onNavigate("study")}><MessageSquareText size={22} /><strong>{props.sessions.length}</strong><span>AI 会话</span></button><button onClick={() => props.onNavigate("library")}><Check size={22} /><strong>{readiness}%</strong><span>资料就绪率</span></button></div><div className="dashboard-content"><section className="dashboard-panel"><header><div><h2>继续学习</h2><p>{completed.length ? "选择一个入口继续当前专题" : "上传资料后即可开始有出处的问答"}</p></div></header><div className="dashboard-actions"><button onClick={() => props.onNavigate("study")}><span><MessageSquareText size={19} /></span><div><strong>继续 AI 对话</strong><small>{props.sessions.length ? props.sessions[0].title : "开启第一次资料研读"}</small></div><ChevronRight size={16} /></button><button onClick={() => props.onNavigate("cards")}><span><Bookmark size={19} /></span><div><strong>复习知识卡片</strong><small>{props.cards.length ? `已有 ${props.cards.length} 张卡片` : "从 AI 回答中保存卡片"}</small></div><ChevronRight size={16} /></button></div></section><section className="dashboard-panel"><header><div><h2>资料状态</h2><p>{processing.length ? `${processing.length} 份资料正在处理` : "当前没有等待处理的资料"}</p></div><button onClick={() => props.onNavigate("library")}>查看资料库<ChevronRight size={14} /></button></header><div className="readiness-row"><div><span style={{ width: readiness + "%" }} /></div><strong>{completed.length}/{props.documents.length || 0} 可研读</strong></div><div className="dashboard-recent">{props.documents.slice(0, 3).map((item) => <button key={item.id} onClick={() => props.onNavigate("library")}><FileText size={16} /><span>{item.original_filename}</span><small>{statusText(item)}</small></button>)}{!props.documents.length && <button onClick={props.onUpload}><Upload size={16} /><span>添加第一份资料</span><small>PDF、MD、TXT</small></button>}</div></section><section className="dashboard-panel dashboard-cards"><header><div><h2>最近卡片</h2><p>快速回顾最近沉淀的知识</p></div><button onClick={() => props.onNavigate("cards")}>查看全部<ChevronRight size={14} /></button></header><div>{props.cards.slice(0, 3).map((card) => <button key={card.id} onClick={() => props.onOpenCard(card)}><span>{card.tag}</span><strong>{card.title}</strong><small>{card.createdAt}</small></button>)}{!props.cards.length && <p className="dashboard-empty">在 AI 对话中保存回答后，卡片会出现在这里。</p>}</div></section></div></div>;
 }
 
-function StudyView(props: { documents: Document[]; selectedIds: Set<string>; setSelectedIds: React.Dispatch<React.SetStateAction<Set<string>>>; sessions: Session[]; sessionId: string; messages: Message[]; notes: Note[]; question: string; setQuestion: (value: string) => void; thinking: boolean; onSession: (id: string) => void; onNewSession: () => void; onSend: (event: React.FormEvent) => void; onGeneral: (question: string) => void; onCitation: (citation: Citation) => void; onSave: (message: Message) => void; onUpload: () => void }) {
+function StudyView(props: { documents: Document[]; selectedIds: Set<string>; setSelectedIds: React.Dispatch<React.SetStateAction<Set<string>>>; sessions: Session[]; sessionId: string; messages: Message[]; notes: Note[]; question: string; setQuestion: (value: string) => void; thinking: boolean; mode: StudyMode; onMode: (mode: StudyMode) => void; agentRun: AgentRun | null; onSession: (id: string) => void; onNewSession: () => void; onSend: (event: React.FormEvent) => void; onGeneral: (question: string) => void; onCitation: (citation: Citation) => void; onSave: (message: Message) => void; onUpload: () => void }) {
   const completed = props.documents.filter((item) => item.processing_status === "completed");
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
   return <div className="study-layout">
     <aside className="session-rail"><button className="new-session-button" onClick={props.onNewSession}><Plus size={16} />新会话</button><div className="session-rail-heading"><strong>历史会话</strong><span>{props.sessions.length}</span></div><div className="session-list">{props.sessions.map((session) => <button key={session.id} className={session.id === props.sessionId ? "active" : ""} onClick={() => props.onSession(session.id)}><MessageSquareText size={15} /><span><strong>{session.title}</strong><small>{formatRelative(session.updated_at)}</small></span></button>)}{!props.sessions.length && <p>还没有历史会话</p>}</div></aside>
-    <section className="chat-workspace"><div className="chat-heading"><div><span className="live-dot" />{props.selectedIds.size ? "仅限 " + props.selectedIds.size + " 份已选资料" : "全部项目资料"}</div></div><div className="message-list">
+    <section className="chat-workspace"><div className="chat-heading"><div><span className="live-dot" />{props.selectedIds.size ? "仅限 " + props.selectedIds.size + " 份已选资料" : "全部项目资料"}</div><div className="study-mode" aria-label="研读模式">{(["question", "summary", "practice"] as StudyMode[]).map((mode) => <button key={mode} className={props.mode === mode ? "active" : ""} onClick={() => props.onMode(mode)}>{mode === "question" ? "问答" : mode === "summary" ? "总结" : "练习"}</button>)}</div></div><div className="message-list">
       {!props.messages.length && <div className="chat-empty"><Sparkles size={25} /><h2>开始一次有出处的研读</h2><p>{completed.length ? "默认检索项目内全部资料，也可以勾选资料缩小范围。" : "当前没有解析完成的资料，请先前往资料库上传。"}</p></div>}
       {props.messages.map((message, messageIndex) => {
         const originalQuestion = [...props.messages.slice(0, messageIndex)].reverse().find((item) => item.role === "user")?.content || "";
@@ -341,9 +368,21 @@ function StudyView(props: { documents: Document[]; selectedIds: Set<string>; set
         return <article key={message.id} className={"chat-message " + message.role}><div className="message-avatar">{message.role === "user" ? "你" : <Sparkles size={16} />}</div><div><div className="message-name">{message.role === "user" ? "你" : "MindFlow"}<span>{message.role === "assistant" ? retrievalLabel(message.retrieval_status) : formatTime(message.created_at)}</span></div><div className="message-text">{message.content.split("\n").map((line, index) => line ? <p key={index}>{line}</p> : <br key={index} />)}</div>{message.answer_mode === "general_knowledge" && <p className="general-disclaimer">以下内容来自模型通用知识，未引用项目资料，请自行核验。</p>}{message.citations.length > 0 && <div className="citation-row">{message.citations.map((item) => <button key={message.id + "-" + item.source_token} onClick={() => props.onCitation(item)}><span>{item.source_token.replace("S", "")}</span>{item.document_filename}{item.page_number ? " · P." + item.page_number : ""}</button>)}</div>}{message.role === "assistant" && <div className="message-tools">{message.retrieval_status === "insufficient" && originalQuestion && <button onClick={() => props.onGeneral(originalQuestion)}><Sparkles size={14} />使用通用知识回答</button>}<button className={saved ? "saved" : ""} disabled={saved} onClick={() => void props.onSave(message)}><Bookmark size={14} />{saved ? "已保存" : "存为卡片"}</button></div>}</div></article>;
       })}
       {props.thinking && <div className="thinking"><span /><span /><span />正在检索资料并生成回答</div>}
-    </div><form className="composer" onSubmit={props.onSend}><div className="composer-box"><textarea aria-label="输入问题" placeholder={completed.length ? "输入关于项目资料的问题..." : "请先上传并完成资料解析"} disabled={!completed.length} value={props.question} onChange={(event) => props.setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><div className="composer-actions"><div><button type="button" className="icon-button" onClick={props.onUpload} title="上传资料"><Paperclip size={18} /></button><button type="button" className="scope-button" onClick={() => setSourcePickerOpen(true)}><BookOpen size={15} />{props.selectedIds.size ? `已选 ${props.selectedIds.size} 份资料` : "全部项目资料"}</button></div><button className="send-button" aria-label="发送" disabled={!props.question.trim() || props.thinking || !completed.length}><Send size={17} /></button></div></div></form></section>
+      {props.agentRun && <AgentTracePanel run={props.agentRun} />}
+    </div><form className="composer" onSubmit={props.onSend}><div className="composer-box"><textarea aria-label="输入问题" placeholder={completed.length ? (props.mode === "question" ? "输入关于项目资料的问题..." : props.mode === "summary" ? "输入需要总结的主题..." : "输入需要练习的主题...") : "请先上传并完成资料解析"} disabled={!completed.length} value={props.question} onChange={(event) => props.setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><div className="composer-actions"><div><button type="button" className="icon-button" onClick={props.onUpload} title="上传资料"><Paperclip size={18} /></button><button type="button" className="scope-button" onClick={() => setSourcePickerOpen(true)}><BookOpen size={15} />{props.selectedIds.size ? `已选 ${props.selectedIds.size} 份资料` : "全部项目资料"}</button></div><button className="send-button" aria-label="发送" disabled={!props.question.trim() || props.thinking || !completed.length}><Send size={17} /></button></div></div></form></section>
     {sourcePickerOpen && <SourcePicker documents={props.documents} selectedIds={props.selectedIds} setSelectedIds={props.setSelectedIds} onUpload={props.onUpload} onClose={() => setSourcePickerOpen(false)} />}
   </div>;
+}
+
+function AgentTracePanel(props: { run: AgentRun }) {
+  return <section className="agent-trace"><header><ListChecks size={16} /><strong>Agent 执行</strong><span className={props.run.status}>{props.run.status === "completed" ? "已完成" : "未完成"}</span></header><div>{props.run.plan.steps.map((step) => {
+    const result = props.run.results.find((item) => item.step_id === step.id);
+    return <div key={step.id} className={result?.status || "pending"}><span>{result?.status === "succeeded" ? <Check size={13} /> : result?.status === "failed" ? <X size={13} /> : <LoaderCircle size={13} />}</span><strong>{agentToolLabel(step.tool)}</strong><small>{result?.error || step.purpose}</small></div>;
+  })}</div></section>;
+}
+
+function agentToolLabel(tool: string) {
+  return ({ retrieve_knowledge: "检索资料", answer_question: "生成回答", summarize_knowledge: "整理总结", draft_practice: "生成练习", check_grounding: "校验证据" } as Record<string, string>)[tool] || tool;
 }
 
 function LibraryView(props: { documents: Document[]; selectedIds: Set<string>; setSelectedIds: React.Dispatch<React.SetStateAction<Set<string>>>; loading: boolean; uploading: boolean; onUpload: () => void; onStudy: () => void; onDelete: (document: Document) => void; onRebuild: (document: Document) => void }) {
