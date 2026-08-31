@@ -40,6 +40,12 @@ class VectorRecord:
 
 
 @dataclass(frozen=True)
+class VectorMetadataRecord:
+    id: str
+    metadata: dict[str, str | int | float | bool]
+
+
+@dataclass(frozen=True)
 class IndexingResult:
     chunk_count: int
     vector_dimension: int

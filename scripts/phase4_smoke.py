@@ -11,7 +11,7 @@ from apps.api.app.db.enums import (
     DocumentProcessingStatus,
     DocumentType,
 )
-from apps.api.app.db.models import Chunk, Document, DocumentJob
+from apps.api.app.db.models import Chunk, Document, DocumentJob, Project
 from apps.api.app.db.uow import SqlAlchemyUnitOfWork
 from apps.api.app.documents.extraction_artifacts import write_artifact
 from apps.api.app.documents.extraction_models import (
@@ -85,6 +85,9 @@ def seed(settings: Settings) -> None:
     )
     stored = write_artifact(storage, artifact)
     with factory.begin() as session:
+        if session.get(Project, PROJECT_ID) is None:
+            session.add(Project(id=PROJECT_ID, name="Phase4 smoke project"))
+            session.flush()
         document = Document(
             id=DOCUMENT_ID,
             project_id=PROJECT_ID,

@@ -1,6 +1,6 @@
 import uuid
 
-from apps.api.app.indexing.models import VectorRecord
+from apps.api.app.indexing.models import VectorMetadataRecord, VectorRecord
 from apps.api.app.indexing.vector_store import ChromaVectorStore
 
 
@@ -42,6 +42,16 @@ def test_chroma_upsert_project_filter_and_delete(chroma_url: str) -> None:
     store.upsert(records)
     store.upsert(records)
     assert store.contains(["vector-a", "vector-b"])
+    metadata = store.get_metadata(["vector-a", "vector-b"])
+    assert metadata["vector-a"]["project_id"] == "project-a"
+    store.update_metadata(
+        [
+            VectorMetadataRecord(
+                "vector-a", {**metadata["vector-a"], "user_id": "user-a"}
+            )
+        ]
+    )
+    assert store.get_metadata(["vector-a"])["vector-a"]["user_id"] == "user-a"
     result = store.query_project("project-a", "v1", (1.0, 0.0, 0.0), 10)
     assert result["ids"] == [["vector-a"]]
     selected = store.query_project(

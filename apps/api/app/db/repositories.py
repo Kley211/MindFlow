@@ -39,6 +39,12 @@ class ProjectUsage:
     total_pages: int
 
 
+@dataclass(frozen=True)
+class VectorOwnership:
+    vector_id: str
+    owner_id: uuid.UUID
+
+
 class Repository[T]:
     model: type[T]
 
@@ -342,6 +348,31 @@ class ChunkRepository(Repository[Chunk]):
         if index_version is not None:
             statement = statement.where(Chunk.index_version == index_version)
         return self.session.scalars(statement.order_by(Chunk.chunk_index)).all()
+
+    def list_active_vector_ownership(
+        self,
+        after_vector_id: str | None,
+        limit: int,
+    ) -> Sequence[VectorOwnership]:
+        statement = (
+            select(Chunk.vector_id, Document.owner_id)
+            .join(Document, Document.id == Chunk.document_id)
+            .where(
+                Document.processing_status != DocumentProcessingStatus.DELETED,
+                Document.index_version.is_not(None),
+                Chunk.index_version == Document.index_version,
+                Chunk.embedding_status == EmbeddingStatus.INDEXED,
+                Chunk.vector_id.is_not(None),
+            )
+            .order_by(Chunk.vector_id)
+            .limit(limit)
+        )
+        if after_vector_id is not None:
+            statement = statement.where(Chunk.vector_id > after_vector_id)
+        return [
+            VectorOwnership(cast(str, vector_id), owner_id)
+            for vector_id, owner_id in self.session.execute(statement).all()
+        ]
 
     def synchronize_candidates(
         self,

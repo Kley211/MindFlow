@@ -5,7 +5,7 @@ import httpx
 
 from ..auth.context import current_user_id
 from .errors import IndexingError, IndexingErrorCode
-from .models import VectorRecord
+from .models import VectorMetadataRecord, VectorRecord
 
 
 class VectorStore(Protocol):
@@ -14,6 +14,12 @@ class VectorStore(Protocol):
     def upsert(self, records: Sequence[VectorRecord]) -> None: ...
 
     def contains(self, ids: Sequence[str]) -> bool: ...
+
+    def get_metadata(
+        self, ids: Sequence[str]
+    ) -> dict[str, dict[str, str | int | float | bool]]: ...
+
+    def update_metadata(self, records: Sequence[VectorMetadataRecord]) -> None: ...
 
     def delete_by_ids(self, ids: Sequence[str]) -> None: ...
 
@@ -113,6 +119,65 @@ class ChromaVectorStore:
             raise IndexingError(
                 IndexingErrorCode.VECTOR_STORE_UNAVAILABLE,
                 "The vector store could not verify the indexed document.",
+                retryable=True,
+            ) from exc
+
+    def get_metadata(
+        self, ids: Sequence[str]
+    ) -> dict[str, dict[str, str | int | float | bool]]:
+        if not ids:
+            return {}
+        try:
+            collection_id = self._resolve_collection_id()
+            if collection_id is None:
+                return {}
+            response = self.client.post(
+                f"collections/{collection_id}/get",
+                json={"ids": list(ids), "include": ["metadatas"]},
+            )
+            response.raise_for_status()
+            result = response.json()
+            result_ids = result.get("ids")
+            metadatas = result.get("metadatas")
+            if not isinstance(result_ids, list) or not isinstance(metadatas, list):
+                raise TypeError("metadata response is invalid")
+            parsed: dict[str, dict[str, str | int | float | bool]] = {}
+            for vector_id, metadata in zip(result_ids, metadatas, strict=True):
+                if not isinstance(vector_id, str) or not isinstance(metadata, dict):
+                    raise TypeError("metadata response contains an invalid record")
+                if not all(
+                    isinstance(key, str) and isinstance(value, (str, int, float, bool))
+                    for key, value in metadata.items()
+                ):
+                    raise TypeError("vector metadata contains an unsupported value")
+                parsed[vector_id] = metadata
+            return parsed
+        except (httpx.HTTPError, TypeError, ValueError) as exc:
+            raise IndexingError(
+                IndexingErrorCode.VECTOR_STORE_UNAVAILABLE,
+                "The vector store could not read vector metadata.",
+                retryable=True,
+            ) from exc
+
+    def update_metadata(self, records: Sequence[VectorMetadataRecord]) -> None:
+        if not records:
+            return
+        try:
+            collection_id = self._resolve_collection_id()
+            if collection_id is None:
+                raise ValueError("vector collection has not been initialized")
+            response = self.client.post(
+                f"collections/{collection_id}/update",
+                json={
+                    "ids": [record.id for record in records],
+                    "metadatas": [record.metadata for record in records],
+                },
+            )
+            response.raise_for_status()
+        except (httpx.HTTPError, TypeError, ValueError) as exc:
+            raise IndexingError(
+                IndexingErrorCode.VECTOR_WRITE_FAILED,
+                "The vector store could not update vector metadata.",
                 retryable=True,
             ) from exc
 
