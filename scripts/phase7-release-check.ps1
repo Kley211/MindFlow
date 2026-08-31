@@ -17,7 +17,7 @@ function Invoke-Gate([string]$Name, [scriptblock]$Action) {
 
 try {
     Push-Location $root
-    foreach ($required in @("MINDFLOW_REAL_DATA_COMMAND", "MINDFLOW_FAULT_COMMAND", "MINDFLOW_DATABASE_URL", "MINDFLOW_STORAGE_ROOT", "MINDFLOW_CHROMA_ARCHIVE")) {
+    foreach ($required in @("MINDFLOW_REAL_DATA_COMMAND", "MINDFLOW_FAULT_COMMAND", "MINDFLOW_COMPOSE_FILES")) {
         if (-not (Get-Item "Env:$required" -ErrorAction SilentlyContinue)) {
             throw "$required is required before the release gate can run."
         }

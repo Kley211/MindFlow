@@ -22,7 +22,7 @@ Not started. No friends were invited and no `v2.0.0` tag was created.
 - Execute the historical vector ownership repair against the real deployment and archive its audit output.
 - Complete real HTTPS multi-device and external exposure verification.
 - Review endpoint rate-limit and model-call quota values against private-beta usage.
-- Complete isolated two-user joint restore and failure drills.
+- Execute the two-user joint restore and failure drills against the real private deployment and archive the results.
 - Run a 5-20 person invitation beta and review metrics.
 
 Release decision: **blocked**.

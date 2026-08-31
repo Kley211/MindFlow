@@ -1,0 +1,55 @@
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+    environment:
+      POSTGRES_USER: mindflow
+      POSTGRES_PASSWORD: mindflow
+      POSTGRES_DB: mindflow
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mindflow -d mindflow"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  chroma:
+    image: chromadb/chroma:0.5.23@sha256:18e67eecc172abbcd9413d751bde64983b3d167fe497c98f979083eb24c0c942
+    volumes: [chroma_data:/chroma/chroma]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v2/heartbeat', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/docker/test.Dockerfile
+    command: ["python", "-c", "import time; time.sleep(3600)"]
+    environment: &app_environment
+      APP_VERSION: 2.0.0-beta.2-test
+      DATABASE_URL: postgresql+psycopg://mindflow:mindflow@postgres:5432/mindflow
+      CHROMA_URL: http://chroma:8000
+      CHROMA_COLLECTION: mindflow_backup_restore_test
+      STORAGE_ROOT: /data/files
+      INDEX_VERSION: phase4-index-v1
+    volumes: [file_storage:/data/files]
+    depends_on:
+      postgres: {condition: service_healthy}
+      chroma: {condition: service_healthy}
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/docker/test.Dockerfile
+    command: ["python", "-c", "import time; time.sleep(3600)"]
+    environment: *app_environment
+    volumes: [file_storage:/data/files]
+    depends_on:
+      postgres: {condition: service_healthy}
+      chroma: {condition: service_healthy}
+
+volumes:
+  postgres_data:
+  chroma_data:
+  file_storage:

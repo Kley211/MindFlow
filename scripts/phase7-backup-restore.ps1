@@ -1,27 +1,37 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$backupRoot = if ($env:MINDFLOW_BACKUP_ROOT) { $env:MINDFLOW_BACKUP_ROOT } else { Join-Path $root "artifacts\backups" }
-New-Item -ItemType Directory -Force $backupRoot | Out-Null
-$stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
-$target = Join-Path $backupRoot $stamp
-New-Item -ItemType Directory -Force $target | Out-Null
-$databaseDump = Join-Path $target "postgres.sql"
-$filesArchive = Join-Path $target "file-storage.zip"
-if (-not $env:MINDFLOW_DATABASE_URL -or -not $env:MINDFLOW_STORAGE_ROOT) {
-    throw "MINDFLOW_DATABASE_URL and MINDFLOW_STORAGE_ROOT are required for a real backup."
+$composeProject = if ($env:MINDFLOW_COMPOSE_PROJECT) {
+    $env:MINDFLOW_COMPOSE_PROJECT
+} else {
+    "mindflow"
 }
-if (-not $env:MINDFLOW_CHROMA_ARCHIVE -or -not (Test-Path -LiteralPath $env:MINDFLOW_CHROMA_ARCHIVE)) {
-    throw "MINDFLOW_CHROMA_ARCHIVE must point to an existing Chroma archive."
+$backupRoot = if ($env:MINDFLOW_BACKUP_ROOT) {
+    $env:MINDFLOW_BACKUP_ROOT
+} else {
+    Join-Path $root "artifacts\backups"
 }
-& pg_dump $env:MINDFLOW_DATABASE_URL --no-owner --no-privileges --file $databaseDump
-Compress-Archive -Path (Join-Path $env:MINDFLOW_STORAGE_ROOT "*") -DestinationPath $filesArchive -Force
-$manifest = [ordered]@{
-    backup_id = $stamp
-    created_at = (Get-Date).ToUniversalTime().ToString("o")
-    components = @("postgres", "chroma", "file_storage")
-    status = "completed"
-    artifacts = @("postgres.sql", "file-storage.zip")
-    chroma = "chroma archive supplied"
+$composeFiles = if ($env:MINDFLOW_COMPOSE_FILES) {
+    @($env:MINDFLOW_COMPOSE_FILES -split ";" | Where-Object { $_ })
+} else {
+    @("deploy\compose.yml")
 }
-$manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $target "manifest.json")
-Write-Output (Join-Path $target "manifest.json")
+$requireUsers = if ($env:MINDFLOW_REQUIRE_RESTORE_USERS) {
+    [int]$env:MINDFLOW_REQUIRE_RESTORE_USERS
+} else {
+    2
+}
+
+Push-Location $root
+try {
+    $backupOutput = & .\scripts\v2-backup.ps1 `
+        -ComposeProject $composeProject `
+        -BackupRoot $backupRoot `
+        -ComposeFiles $composeFiles
+    $manifestPath = $backupOutput | Select-Object -Last 1
+    $backupPath = Split-Path -Parent $manifestPath
+    & .\scripts\v2-restore-drill.ps1 `
+        -BackupPath $backupPath `
+        -RequireUsers $requireUsers
+} finally {
+    Pop-Location
+}
